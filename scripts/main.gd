@@ -12,6 +12,7 @@ const DIRECTION_GLYPHS := ["→", "↘", "↓", "↙", "←", "↖", "↑", "↗
 const BASE_CAPACITY := 18
 const BASE_RUN_TIME := 100.0
 const IMPACT_SHAKE_DURATION := 0.22
+const IMPACT_INDICATOR_DURATION := 0.65
 
 @onready var player: SalvageProbe = $Player
 @onready var player_camera: Camera2D = $Player/Camera2D
@@ -40,6 +41,7 @@ var total_expeditions := 0
 var successful_extractions := 0
 var lost_expeditions := 0
 var contract_type := ContractType.AMBER_HAUL
+var best_runs: Array[int] = []
 
 var cargo_slots := 0
 var cargo_value := 0
@@ -48,8 +50,11 @@ var hull := 3
 var remaining_time := BASE_RUN_TIME
 var elapsed_time := 0.0
 var invulnerability_time := 0.0
+var damage_indicator_remaining := 0.0
+var damage_source_direction := Vector2.UP
 var drone_active := false
 var drone_warning_sent := false
+var low_time_warning_sent := false
 var toast := ""
 var toast_time := 0.0
 var result_message := ""
@@ -60,6 +65,8 @@ var camera_shake_strength := 0.0
 
 
 func _ready() -> void:
+	_configure_pause_modes()
+	GameInputBindings.configure_defaults()
 	visual_random.randomize()
 	_load_progress()
 	_apply_upgrades()
@@ -78,12 +85,17 @@ func _process(delta: float) -> void:
 		remaining_time -= delta
 		elapsed_time += delta
 		invulnerability_time = maxf(0.0, invulnerability_time - delta)
+		damage_indicator_remaining = maxf(0.0, damage_indicator_remaining - delta)
 		_update_particles(delta)
 		var flashing := invulnerability_time > 0.0 and int(invulnerability_time * 12.0) % 2 == 0
 		player.modulate = Color(1.0, 0.42, 0.36, 0.82) if flashing else Color.WHITE
 		if remaining_time <= 0.0:
 			_finish_expedition(false, "TIEMPO AGOTADO · BOTÍN PERDIDO")
 			return
+		if remaining_time <= 20.0 and not low_time_warning_sent:
+			low_time_warning_sent = true
+			_set_toast("TIEMPO CRÍTICO · QUEDAN 20 SEGUNDOS")
+			_play_sfx(SFX_WARNING)
 
 		if elapsed_time >= 28.0 and not drone_warning_sent:
 			drone_warning_sent = true
@@ -108,62 +120,39 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventJoypadButton:
-		var button_event := event as InputEventJoypadButton
-		if button_event.pressed:
-			_handle_joypad_button(button_event.button_index)
-		return
-	if not event is InputEventKey:
-		return
-	var key_event := event as InputEventKey
-	if not key_event.pressed or key_event.echo:
-		return
-
 	if state == GameState.BASE:
-		match key_event.keycode:
-			KEY_ENTER, KEY_KP_ENTER:
-				_start_expedition()
-			KEY_1:
-				_buy_upgrade("capacity")
-			KEY_2:
-				_buy_upgrade("engine")
-			KEY_3:
-				_buy_upgrade("battery")
-			KEY_4:
-				_buy_upgrade("armor")
+		if event.is_action_pressed("game_start") or event.is_action_pressed("game_confirm"):
+			_start_expedition()
+		elif event.is_action_pressed("game_buy_capacity"):
+			_buy_upgrade("capacity")
+		elif event.is_action_pressed("game_buy_engine"):
+			_buy_upgrade("engine")
+		elif event.is_action_pressed("game_buy_battery"):
+			_buy_upgrade("battery")
+		elif event.is_action_pressed("game_buy_armor"):
+			_buy_upgrade("armor")
 	elif state == GameState.EXPEDITION:
-		if key_event.keycode == KEY_E:
+		if event.is_action_pressed("game_extract"):
 			_try_extract()
-		elif key_event.keycode == KEY_ESCAPE:
+		elif event.is_action_pressed("game_pause"):
 			_pause_expedition()
-	elif state == GameState.PAUSED and key_event.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER]:
-		_resume_expedition()
-	elif state == GameState.RESULTS and key_event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
-		_return_to_base()
+	elif state == GameState.PAUSED:
+		if event.is_action_pressed("game_confirm") or event.is_action_pressed("game_start") or event.is_action_pressed("game_pause"):
+			_resume_expedition()
+	elif state == GameState.RESULTS:
+		if event.is_action_pressed("game_confirm") or event.is_action_pressed("game_start"):
+			_return_to_base()
 
 
-func _handle_joypad_button(button_index: int) -> void:
-	if state == GameState.BASE:
-		match button_index:
-			JOY_BUTTON_A, JOY_BUTTON_START:
-				_start_expedition()
-			JOY_BUTTON_X:
-				_buy_upgrade("capacity")
-			JOY_BUTTON_Y:
-				_buy_upgrade("engine")
-			JOY_BUTTON_B:
-				_buy_upgrade("battery")
-			JOY_BUTTON_LEFT_SHOULDER:
-				_buy_upgrade("armor")
-	elif state == GameState.EXPEDITION:
-		if button_index == JOY_BUTTON_A:
-			_try_extract()
-		elif button_index == JOY_BUTTON_START:
-			_pause_expedition()
-	elif state == GameState.PAUSED and button_index in [JOY_BUTTON_A, JOY_BUTTON_START]:
-		_resume_expedition()
-	elif state == GameState.RESULTS and button_index in [JOY_BUTTON_A, JOY_BUTTON_START]:
-		_return_to_base()
+func _configure_pause_modes() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	$HUD.process_mode = Node.PROCESS_MODE_ALWAYS
+	var world_nodes: Array[Node] = [
+		$SfxPlayer, $SpaceField, player, $RoomBounds, $DebrisField,
+		drone, $ExtractionBeacons, loot_field, hazard_field
+	]
+	for world_node in world_nodes:
+		world_node.process_mode = Node.PROCESS_MODE_PAUSABLE
 
 
 func _pause_expedition() -> void:
@@ -174,6 +163,7 @@ func _pause_expedition() -> void:
 	player_camera.offset = Vector2.ZERO
 	camera_shake_remaining = 0.0
 	drone.set_simulation_enabled(false)
+	get_tree().paused = true
 	_refresh_hud()
 	queue_redraw()
 
@@ -182,6 +172,7 @@ func _resume_expedition() -> void:
 	state = GameState.EXPEDITION
 	player.controls_enabled = true
 	drone.set_simulation_enabled(drone_active)
+	get_tree().paused = false
 	_refresh_hud()
 	queue_redraw()
 
@@ -202,10 +193,13 @@ func _start_expedition() -> void:
 	elapsed_time = 0.0
 	remaining_time = BASE_RUN_TIME + battery_level * 20.0
 	invulnerability_time = 0.0
+	damage_indicator_remaining = 0.0
 	drone_active = false
 	drone_warning_sent = false
+	low_time_warning_sent = false
 	drone.reset()
 	player.global_position = beacons[0].global_position
+	player.reset_boost()
 	hazard_field.reset_for_expedition(beacons)
 	player.velocity = Vector2.ZERO
 	player.controls_enabled = true
@@ -257,6 +251,8 @@ func _damage_player(direction: Vector2) -> void:
 		return
 	hull -= 1
 	invulnerability_time = 1.3
+	damage_source_direction = -direction.normalized() if direction.length_squared() > 0.0 else Vector2.UP
+	damage_indicator_remaining = IMPACT_INDICATOR_DURATION
 	player.velocity += direction.normalized() * 260.0
 	_set_toast("IMPACTO · CASCO %d/%d" % [hull, _max_hull()])
 	_start_camera_shake(6.5)
@@ -266,10 +262,11 @@ func _damage_player(direction: Vector2) -> void:
 		_finish_expedition(false, "SONDA DESTRUIDA · BOTÍN PERDIDO")
 
 
-func _on_drone_windup_started() -> void:
+func _on_drone_windup_started(intercepting: bool) -> void:
 	if state != GameState.EXPEDITION:
 		return
-	_set_toast("DRON CARGANDO · ESQUIVA")
+	var warning := "DRON TE ANTICIPA · CAMBIA DE RUMBO" if intercepting else "DRON FIJA TU POSICIÓN · ESQUIVA"
+	_set_toast(warning)
 	_play_sfx(SFX_WARNING)
 
 
@@ -309,6 +306,7 @@ func _finish_expedition(success: bool, message: String) -> void:
 	player.modulate = Color.WHITE
 	player_camera.offset = Vector2.ZERO
 	camera_shake_remaining = 0.0
+	damage_indicator_remaining = 0.0
 	drone.reset()
 	_clear_loot()
 	total_expeditions += 1
@@ -320,6 +318,7 @@ func _finish_expedition(success: bool, message: String) -> void:
 		var contract_report := _contract_result_report(true, contract_bonus)
 		credits += cargo_value + contract_bonus
 		best_run_value = maxi(best_run_value, cargo_value + contract_bonus)
+		_record_best_run(cargo_value + contract_bonus)
 		successful_extractions += 1
 		result_message = "%s · +%d CR.\n%s\n%s\n%s" % [message, cargo_value + contract_bonus, salvage_report, contract_report, run_report]
 		if not _save_progress():
@@ -387,6 +386,28 @@ func _contract_is_complete() -> bool:
 		ContractType.CLEAN_EXTRACTION:
 			return hull == _max_hull() and cargo_value >= 30
 	return false
+
+
+func _record_best_run(value: int) -> void:
+	if value <= 0:
+		return
+	var insert_at := 0
+	while insert_at < best_runs.size() and best_runs[insert_at] >= value:
+		insert_at += 1
+	best_runs.insert(insert_at, value)
+	if best_runs.size() > 3:
+		best_runs.resize(3)
+
+
+func _best_runs_text() -> String:
+	if best_runs.is_empty():
+		return "TOP BOTINES · —"
+	var values := ""
+	for index in best_runs.size():
+		if index > 0:
+			values += " · "
+		values += str(best_runs[index])
+	return "TOP BOTINES · %s CR." % values
 
 
 func _contract_reward() -> int:
@@ -473,12 +494,13 @@ func _play_sfx(stream: AudioStream) -> void:
 
 func _refresh_hud() -> void:
 	title_label.text = "CHATARRA ESPACIAL"
+	status_label.add_theme_color_override("font_color", Color("77d8d0"))
 	pause_overlay.visible = state == GameState.PAUSED
 	match state:
 		GameState.BASE:
 			subtitle_label.text = "BASE DE OPERACIONES  /  SONDA %02d" % (1 + engine_level)
-			status_label.text = "●  CRÉDITOS  %d\nMEJOR BOTÍN  %d\nSALIDAS %d · EXTRACCIONES %d" % [credits, best_run_value, total_expeditions, successful_extractions]
-			controls_label.text = "[ENTER / A] INICIAR EXPEDICIÓN\n[1 / X] BODEGA +6 · %s   [2 / Y] MOTOR +45 · %s\n[3 / B] BATERÍA +20 s · %s   [4 / LB] BLINDAJE +1 · %s\n%s" % [_upgrade_price(capacity_level, 25, 20), _upgrade_price(engine_level, 35, 25), _upgrade_price(battery_level, 30, 20), _upgrade_price(armor_level, 40, 30), toast if toast_time > 0.0 else ""]
+			status_label.text = "●  CRÉDITOS  %d\nMEJOR BOTÍN  %d\nSALIDAS %d · EXTRACCIONES %d\n%s" % [credits, best_run_value, total_expeditions, successful_extractions, _best_runs_text()]
+			controls_label.text = "[ENTER / A] INICIAR EXPEDICIÓN\n[1 / X] BODEGA +6 · NIV %d/2 · %s   [2 / Y] MOTOR +45 · NIV %d/2 · %s\n[3 / B] BATERÍA +20 s · NIV %d/2 · %s   [4 / LB] BLINDAJE +1 · NIV %d/2 · %s\n%s" % [capacity_level, _upgrade_price(capacity_level, 25, 20), engine_level, _upgrade_price(engine_level, 35, 25), battery_level, _upgrade_price(battery_level, 30, 20), armor_level, _upgrade_price(armor_level, 40, 30), toast if toast_time > 0.0 else ""]
 		GameState.EXPEDITION:
 			subtitle_label.text = _beacon_guidance()
 			var time_display := _format_time(remaining_time)
@@ -488,6 +510,14 @@ func _refresh_hud() -> void:
 			if hull == 1:
 				hull_display += "  ·  CRÍTICO"
 			status_label.text = "⏱  %s\nCARGA  %d/%d  ·  %s" % [time_display, cargo_slots, _cargo_capacity(), hull_display]
+			if remaining_time <= 20.0 or hull <= 1:
+				status_label.add_theme_color_override("font_color", Color("f08268"))
+			var nearest_mine := hazard_field.nearest_mine_to(player.global_position)
+			if nearest_mine != null:
+				var mine_distance := player.global_position.distance_to(nearest_mine.global_position)
+				if mine_distance <= 150.0:
+					status_label.text += "\n⚠ MINA %d u. %s" % [roundi(mine_distance), _direction_glyph(nearest_mine.global_position)]
+					status_label.add_theme_color_override("font_color", Color("f08268"))
 			var boost_status := "LISTO" if player.boost_cooldown_remaining <= 0.0 else "%0.1f s" % player.boost_cooldown_remaining
 			controls_label.text = "WASD / FLECHAS / STICK: MOVER    E / A: EXTRAER    ESC / START: PAUSA\nESPACIO / RB: IMPULSO %s\nCHATARRA: ● TURQUESA 5/1 · ◆ ÁMBAR 12/2 · ▲ CORAL 28/3\n%s\nA BORDO: %d cr.     ·     %s" % [boost_status, _contract_progress_text(), cargo_value, toast if toast_time > 0.0 else "MINAS Y DRON DAÑAN EL CASCO"]
 		GameState.PAUSED:
@@ -559,6 +589,13 @@ func _load_progress() -> void:
 	total_expeditions = maxi(0, int(data.get("total_expeditions", 0)))
 	successful_extractions = maxi(0, int(data.get("successful_extractions", 0)))
 	lost_expeditions = maxi(0, int(data.get("lost_expeditions", 0)))
+	var saved_best_runs: Variant = data.get("best_runs", [])
+	if saved_best_runs is Array:
+		for value in saved_best_runs:
+			if value is int or value is float:
+				_record_best_run(maxi(0, int(value)))
+	if best_run_value > 0 and (best_runs.is_empty() or best_runs[0] < best_run_value):
+		_record_best_run(best_run_value)
 
 
 func _save_progress() -> bool:
@@ -574,7 +611,8 @@ func _save_progress() -> bool:
 		"best_run_value": best_run_value,
 		"total_expeditions": total_expeditions,
 		"successful_extractions": successful_extractions,
-		"lost_expeditions": lost_expeditions
+		"lost_expeditions": lost_expeditions,
+		"best_runs": best_runs
 	}))
 	return true
 
@@ -587,3 +625,13 @@ func _draw() -> void:
 		var color: Color = particle["color"]
 		color.a *= life_ratio
 		draw_circle(particle["position"], 2.6 * life_ratio, color)
+	if damage_indicator_remaining > 0.0 and state == GameState.EXPEDITION:
+		var indicator_center := player.global_position + damage_source_direction * 38.0
+		var perpendicular := Vector2(-damage_source_direction.y, damage_source_direction.x)
+		var points := PackedVector2Array([
+			indicator_center + damage_source_direction * 10.0,
+			indicator_center - damage_source_direction * 7.0 + perpendicular * 6.0,
+			indicator_center - damage_source_direction * 7.0 - perpendicular * 6.0
+		])
+		var fade := damage_indicator_remaining / IMPACT_INDICATOR_DURATION
+		draw_colored_polygon(points, Color(0.94, 0.25, 0.2, fade))

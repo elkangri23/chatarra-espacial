@@ -21,6 +21,17 @@ var _boost_was_pressed := false
 var _boost_direction := Vector2.ZERO
 
 
+func reset_boost() -> void:
+	_boost_remaining = 0.0
+	boost_cooldown_remaining = 0.0
+	_boost_was_pressed = false
+	_boost_direction = Vector2.ZERO
+	_thrusting = false
+	engine_glow.visible = false
+	engine_glow.scale = Vector2.ONE
+	boost_sfx.stop()
+
+
 func _physics_process(delta: float) -> void:
 	if not controls_enabled:
 		velocity = Vector2.ZERO
@@ -58,34 +69,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _read_move_input() -> Vector2:
-	var x := 0.0
-	var y := 0.0
-	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
-		x += 1.0
-	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
-		x -= 1.0
-	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
-		y += 1.0
-	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
-		y -= 1.0
-	var keyboard_direction := Vector2(x, y).normalized()
-	var connected_joypads := Input.get_connected_joypads()
-	if connected_joypads.is_empty():
-		return keyboard_direction
-	var device_id: int = connected_joypads[0]
-	var stick_direction := Vector2(
-		Input.get_joy_axis(device_id, JOY_AXIS_LEFT_X),
-		Input.get_joy_axis(device_id, JOY_AXIS_LEFT_Y)
-	)
-	if stick_direction.length() > 0.18:
-		return stick_direction.limit_length(1.0)
-	return keyboard_direction
+	return Input.get_vector("game_move_left", "game_move_right", "game_move_up", "game_move_down", 0.18)
 
 
 func _read_boost_input() -> bool:
-	if Input.is_key_pressed(KEY_SPACE):
-		return true
-	for device_id in Input.get_connected_joypads():
-		if Input.is_joy_button_pressed(device_id, JOY_BUTTON_RIGHT_SHOULDER):
-			return true
-	return false
+	return Input.is_action_pressed("game_boost")

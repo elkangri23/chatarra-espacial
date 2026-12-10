@@ -58,6 +58,17 @@ func reset_for_expedition(beacons: Array[ExtractionBeacon]) -> void:
 		_mines[index].reset_at(mine_position)
 
 
+func nearest_mine_to(position_to_check: Vector2) -> MineHazard:
+	var nearest: MineHazard = null
+	var nearest_distance := INF
+	for mine in _mines:
+		var distance := position_to_check.distance_to(mine.global_position)
+		if distance < nearest_distance:
+			nearest = mine
+			nearest_distance = distance
+	return nearest
+
+
 func _is_too_close_to_beacon(position_to_check: Vector2, beacons: Array[ExtractionBeacon]) -> bool:
 	for beacon in beacons:
 		if position_to_check.distance_to(beacon.global_position) < MIN_BEACON_DISTANCE:

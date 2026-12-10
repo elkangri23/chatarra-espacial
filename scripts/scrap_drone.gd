@@ -1,17 +1,23 @@
 class_name ScrapDrone
 extends Node2D
 
-signal windup_started
+signal windup_started(intercepting: bool)
 signal player_hit(direction: Vector2)
 
 enum Mode { APPROACH, WINDUP, DASH, RECOVER }
+enum AttackType { DIRECT, INTERCEPT }
 
 const START_POSITION := Vector2(1125.0, 360.0)
+const ENTRY_POINTS := [
+	Vector2(64.0, 360.0), Vector2(1216.0, 360.0),
+	Vector2(640.0, 64.0), Vector2(640.0, 656.0)
+]
 const APPROACH_SPEED := 74.0
 const WINDUP_DURATION := 0.72
 const DASH_DURATION := 0.48
 const DASH_SPEED := 390.0
 const RECOVER_DURATION := 1.15
+const INTERCEPT_LEAD_TIME := 0.32
 
 var active := false
 var _simulation_enabled := false
@@ -22,6 +28,8 @@ var _target_position := Vector2.ZERO
 var _attack_direction := Vector2.ZERO
 var _hit_this_dash := false
 var _phase := 0.0
+var _attack_type := AttackType.DIRECT
+var _next_attack_type := AttackType.DIRECT
 
 
 func reset() -> void:
@@ -33,6 +41,8 @@ func reset() -> void:
 	_target_position = Vector2.ZERO
 	_attack_direction = Vector2.ZERO
 	_hit_this_dash = false
+	_attack_type = AttackType.DIRECT
+	_next_attack_type = AttackType.DIRECT
 	position = START_POSITION
 	rotation = 0.0
 	queue_redraw()
@@ -44,12 +54,26 @@ func activate(target: SalvageProbe) -> void:
 	_simulation_enabled = true
 	_mode = Mode.APPROACH
 	_mode_time = 0.0
-	position = START_POSITION
+	_attack_type = AttackType.DIRECT
+	_next_attack_type = AttackType.DIRECT
+	position = _farthest_entry_point(target.global_position)
 	queue_redraw()
 
 
 func set_simulation_enabled(enabled: bool) -> void:
 	_simulation_enabled = enabled and active
+
+
+func _farthest_entry_point(target_position: Vector2) -> Vector2:
+	var farthest_point: Vector2 = ENTRY_POINTS[0]
+	var farthest_distance := target_position.distance_to(farthest_point)
+	for index in range(1, ENTRY_POINTS.size()):
+		var entry_point: Vector2 = ENTRY_POINTS[index]
+		var distance := target_position.distance_to(entry_point)
+		if distance > farthest_distance:
+			farthest_point = entry_point
+			farthest_distance = distance
+	return farthest_point
 
 
 func _process(delta: float) -> void:
@@ -66,7 +90,15 @@ func _process(delta: float) -> void:
 				_mode = Mode.WINDUP
 				_mode_time = WINDUP_DURATION
 				_target_position = _target.global_position
-				windup_started.emit()
+				_attack_type = _next_attack_type
+				_next_attack_type = AttackType.INTERCEPT if _attack_type == AttackType.DIRECT else AttackType.DIRECT
+				if _attack_type == AttackType.INTERCEPT:
+					_target_position += _target.velocity * INTERCEPT_LEAD_TIME
+					_target_position = Vector2(
+						clampf(_target_position.x, 48.0, 1232.0),
+						clampf(_target_position.y, 48.0, 672.0)
+					)
+				windup_started.emit(_attack_type == AttackType.INTERCEPT)
 		Mode.WINDUP:
 			_mode_time -= delta
 			if _mode_time <= 0.0:
@@ -97,7 +129,12 @@ func _draw() -> void:
 	if not active:
 		return
 	if _mode == Mode.WINDUP:
-		draw_line(Vector2.ZERO, to_local(_target_position), Color(0.94, 0.3, 0.25, 0.55), 2.0)
+		var target_marker := to_local(_target_position)
+		var cue_color := Color("fff0a5") if _attack_type == AttackType.DIRECT else Color("f08268")
+		draw_line(Vector2.ZERO, target_marker, Color(cue_color.r, cue_color.g, cue_color.b, 0.55), 2.0)
+		draw_arc(target_marker, 8.0, 0.0, TAU, 20, cue_color, 2.0)
+		if _attack_type == AttackType.INTERCEPT:
+			draw_arc(target_marker, 13.0, 0.0, TAU, 20, Color(cue_color.r, cue_color.g, cue_color.b, 0.55), 1.0)
 		draw_arc(Vector2.ZERO, 27.0 + sin(_phase * 18.0) * 4.0, 0.0, TAU, 28, Color("f08268"), 2.5)
 	elif _mode == Mode.DASH:
 		draw_line(Vector2.ZERO, Vector2.DOWN * 48.0, Color(0.96, 0.52, 0.25, 0.8), 4.0)
