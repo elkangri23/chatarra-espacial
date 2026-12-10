@@ -64,14 +64,14 @@ Abre `project.godot` con Godot 4.3 o posterior y ejecuta la escena principal.
 - **WASD o flechas:** mover la sonda.
 - **E:** extraer cuando estés junto a una de las balizas luminosas.
 - **Espacio:** impulso de evasión; se recarga en unos segundos y vuelve a estar listo al comenzar cada expedición.
-- **Esc:** pausar o reanudar la expedición; el mundo, las animaciones y el audio se congelan mientras el menú permanece activo.
+- **Esc:** pausar o reanudar la expedición; también se pausa al cambiar a otra ventana. El mundo, las animaciones y el audio se congelan mientras la partida está en pausa.
 - **Enter:** iniciar una expedición desde la base o volver a la base desde resultados.
 - **1 / 2 / 3 / 4 en la base:** comprar capacidad, motor, batería o blindaje; la consola muestra el nivel y el precio de cada mejora.
 - **Mando:** stick izquierdo para moverte; A para iniciar, extraer o confirmar; RB/R1 para impulso; Start para pausar; X/Y/B/LB para comprar mejoras en la base.
 
 Las asignaciones de teclado y mando se agrupan en [game_input_bindings.gd](scripts/game_input_bindings.gd), para que ambos métodos compartan las mismas acciones de juego sin mezclar el mapeo con la lógica de expedición.
 
-La chatarra se recoge al pasar cerca. Cada pieza y cada mina son escenas independientes con sus propias áreas y señales; la chatarra se distingue por silueta: círculo para turquesa, rombo para ámbar y triángulo para coral. Cada salida ofrece un contrato aleatorio de recogida, valor de carga o extracción sin daños; completarlo añade créditos al botín asegurado. Extraer convierte todo el botín de la expedición en créditos; perder el casco o el tiempo hace que se pierda el botín que aún llevabas. La pantalla de resultados desglosa las piezas recogidas, el progreso del contrato, el casco y el tiempo restante. En la base se pueden mejorar la bodega, el motor, la batería y el blindaje. El saldo, las mejoras, las estadísticas y los tres mejores botines quedan guardados en `user://chatarra_save.json`; la base muestra esa clasificación entre partidas.
+La chatarra se recoge al pasar cerca. Cada pieza y cada mina son escenas independientes con sus propias áreas y señales; la chatarra se distingue por silueta: círculo para turquesa, rombo para ámbar y triángulo para coral. Cada salida ofrece un contrato aleatorio de recogida, valor de carga o extracción sin daños; completarlo añade créditos al botín asegurado. Extraer convierte todo el botín de la expedición en créditos; perder el casco o el tiempo hace que se pierda el botín que aún llevabas. La pantalla de resultados desglosa las piezas recogidas, el progreso del contrato, el casco, la duración y el tiempo restante, y señala el puesto si la extracción entra entre los tres mejores botines. En la base se pueden mejorar la bodega, el motor, la batería y el blindaje. El saldo, las mejoras, las estadísticas y los tres mejores botines quedan guardados en `user://chatarra_save.json`; la base muestra esa clasificación entre partidas.
 
 Durante la expedición, la línea bajo el título indica en ocho direcciones la orientación y distancia aproximada a la baliza más cercana; al llegar, recuerda que **E** asegura el botín.
 

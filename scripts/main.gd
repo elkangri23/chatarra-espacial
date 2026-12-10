@@ -77,6 +77,11 @@ func _ready() -> void:
 	_refresh_hud()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state == GameState.EXPEDITION:
+		_pause_expedition()
+
+
 func _process(delta: float) -> void:
 	var previous_toast_time := toast_time
 	if toast_time > 0.0 and state != GameState.PAUSED:
@@ -311,16 +316,22 @@ func _finish_expedition(success: bool, message: String) -> void:
 	_clear_loot()
 	total_expeditions += 1
 	var salvage_report := "PIEZAS: %d TURQUESA · %d ÁMBAR · %d CORAL" % [salvaged_by_kind[0], salvaged_by_kind[1], salvaged_by_kind[2]]
-	var run_report := "CASCO %d/%d · CARGA %d/%d · RESTANTE %s" % [hull, _max_hull(), cargo_slots, _cargo_capacity(), _format_time(remaining_time)]
+	var run_report := "CASCO %d/%d · CARGA %d/%d · DURACIÓN %s · RESTANTE %s" % [hull, _max_hull(), cargo_slots, _cargo_capacity(), _format_time(elapsed_time), _format_time(remaining_time)]
 	if success:
 		_play_sfx(SFX_EXTRACT)
 		var contract_bonus := _contract_reward() if _contract_is_complete() else 0
 		var contract_report := _contract_result_report(true, contract_bonus)
-		credits += cargo_value + contract_bonus
-		best_run_value = maxi(best_run_value, cargo_value + contract_bonus)
-		_record_best_run(cargo_value + contract_bonus)
+		var secured_value := cargo_value + contract_bonus
+		credits += secured_value
+		best_run_value = maxi(best_run_value, secured_value)
+		var run_rank := _record_best_run(secured_value)
 		successful_extractions += 1
-		result_message = "%s · +%d CR.\n%s\n%s\n%s" % [message, cargo_value + contract_bonus, salvage_report, contract_report, run_report]
+		var rank_report := ""
+		if run_rank == 1:
+			rank_report = " · NUEVO TOP 1"
+		elif run_rank > 1:
+			rank_report = " · TOP %d" % run_rank
+		result_message = "%s · +%d CR.%s\n%s\n%s\n%s" % [message, secured_value, rank_report, salvage_report, contract_report, run_report]
 		if not _save_progress():
 			result_message += "\nNo se pudo guardar el progreso."
 	else:
@@ -355,18 +366,25 @@ func _buy_upgrade(upgrade: String) -> void:
 		_set_toast("FALTAN CRÉDITOS · NECESITAS %d" % cost)
 	else:
 		credits -= cost
-		match upgrade:
-			"capacity": capacity_level += 1
-			"engine": engine_level += 1
-			"battery": battery_level += 1
-			"armor": armor_level += 1
+		_adjust_upgrade_level(upgrade, 1)
 		_apply_upgrades()
 		if _save_progress():
 			_set_toast("MEJORA INSTALADA")
 			_play_sfx(SFX_COLLECT)
 		else:
-			_set_toast("MEJORA INSTALADA · ERROR AL GUARDAR")
+			credits += cost
+			_adjust_upgrade_level(upgrade, -1)
+			_apply_upgrades()
+			_set_toast("MEJORA CANCELADA · ERROR AL GUARDAR")
 	_refresh_hud()
+
+
+func _adjust_upgrade_level(upgrade: String, amount: int) -> void:
+	match upgrade:
+		"capacity": capacity_level += amount
+		"engine": engine_level += amount
+		"battery": battery_level += amount
+		"armor": armor_level += amount
 
 
 func _cargo_capacity() -> int:
@@ -388,15 +406,16 @@ func _contract_is_complete() -> bool:
 	return false
 
 
-func _record_best_run(value: int) -> void:
+func _record_best_run(value: int) -> int:
 	if value <= 0:
-		return
+		return 0
 	var insert_at := 0
 	while insert_at < best_runs.size() and best_runs[insert_at] >= value:
 		insert_at += 1
 	best_runs.insert(insert_at, value)
 	if best_runs.size() > 3:
 		best_runs.resize(3)
+	return insert_at + 1 if insert_at < 3 else 0
 
 
 func _best_runs_text() -> String:
@@ -602,7 +621,7 @@ func _save_progress() -> bool:
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file == null:
 		return false
-	file.store_string(JSON.stringify({
+	var serialized := JSON.stringify({
 		"credits": credits,
 		"capacity_level": capacity_level,
 		"engine_level": engine_level,
@@ -613,8 +632,11 @@ func _save_progress() -> bool:
 		"successful_extractions": successful_extractions,
 		"lost_expeditions": lost_expeditions,
 		"best_runs": best_runs
-	}))
-	return true
+	})
+	if not file.store_string(serialized):
+		return false
+	file.flush()
+	return file.get_error() == OK
 
 
 func _draw() -> void:

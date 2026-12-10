@@ -6,6 +6,7 @@ extends Area2D
 
 var player_in_range := false
 var _phase := 0.0
+var _nearby_player: SalvageProbe
 
 
 func _ready() -> void:
@@ -20,21 +21,23 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_phase += delta
+	player_in_range = is_instance_valid(_nearby_player) and global_position.distance_to(_nearby_player.global_position) <= interaction_radius
 	queue_redraw()
 
 
 func _on_body_entered(body: Node2D) -> void:
 	if body is SalvageProbe:
-		player_in_range = true
+		_nearby_player = body as SalvageProbe
 
 
 func _on_body_exited(body: Node2D) -> void:
-	if body is SalvageProbe:
+	if body == _nearby_player:
+		_nearby_player = null
 		player_in_range = false
 
 
 func is_player_in_range(probe: SalvageProbe) -> bool:
-	return player_in_range or global_position.distance_to(probe.global_position) <= interaction_radius
+	return global_position.distance_to(probe.global_position) <= interaction_radius
 
 
 func _draw() -> void:

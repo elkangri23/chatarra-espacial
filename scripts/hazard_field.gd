@@ -49,13 +49,17 @@ func reset_for_expedition(beacons: Array[ExtractionBeacon]) -> void:
 		if selected.size() == _mines.size():
 			break
 
+	if selected.size() < _mines.size():
+		for candidate_value in candidates:
+			var fallback_candidate: Vector2 = candidate_value
+			if _is_too_close_to_beacon(fallback_candidate, beacons) or selected.has(fallback_candidate):
+				continue
+			selected.append(fallback_candidate)
+			if selected.size() == _mines.size():
+				break
+
 	for index in _mines.size():
-		var mine_position: Vector2
-		if index < selected.size():
-			mine_position = selected[index]
-		else:
-			mine_position = MINE_CANDIDATES[index % MINE_CANDIDATES.size()]
-		_mines[index].reset_at(mine_position)
+		_mines[index].reset_at(selected[index])
 
 
 func nearest_mine_to(position_to_check: Vector2) -> MineHazard:
