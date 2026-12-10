@@ -53,7 +53,7 @@ Multijugador, generación procedural compleja, narrativa extensa y publicación 
 
 ## Prototipo local
 
-El proyecto ya incluye un primer ciclo jugable: controlar la sonda, recoger tres tipos de chatarra, volver a una baliza de extracción antes de que se agote el tiempo, asegurar créditos, comprar mejoras en la base y salir de nuevo. Las minas y un dron perseguidor ponen en riesgo el casco y el botín no asegurado; el radar avisa antes de que aparezca el dron. La recogida, los impactos, la alarma y la extracción tienen señales visuales y sonoras. El progreso se guarda localmente.
+El proyecto ya incluye un primer ciclo jugable: controlar la sonda, recoger tres tipos de chatarra, volver a una baliza de extracción antes de que se agote el tiempo, asegurar créditos, comprar mejoras en la base y salir de nuevo. Las minas y un dron perseguidor ponen en riesgo el casco y el botín no asegurado; el radar avisa antes de que aparezca el dron. La recogida, los impactos, la alarma y la extracción tienen señales visuales y sonoras; los impactos sacuden brevemente la cámara. Chatarra, minas, dron, balizas, campo de botín y campo de peligros tienen escenas independientes. El campo de botín gestiona las apariciones y la rareza según la distancia de extracción, mientras cada pieza define su valor y espacio de bodega; las minas cambian de posición entre expediciones y dejan un margen alrededor de las balizas. El progreso se guarda localmente.
 
 ### Ejecutar
 
@@ -63,15 +63,16 @@ Abre `project.godot` con Godot 4.3 o posterior y ejecuta la escena principal.
 
 - **WASD o flechas:** mover la sonda.
 - **E:** extraer cuando estés junto a una de las balizas luminosas.
+- **Espacio:** impulso de evasión; se recarga en unos segundos.
 - **Esc:** pausar o reanudar la expedición.
 - **Enter:** iniciar una expedición desde la base o volver a la base desde resultados.
-- **1 / 2 / 3 en la base:** comprar capacidad, motor o batería.
-- **Mando:** stick izquierdo para moverte; A para iniciar, extraer o confirmar; Start para pausar; X/Y/B para comprar mejoras en la base.
+- **1 / 2 / 3 / 4 en la base:** comprar capacidad, motor, batería o blindaje.
+- **Mando:** stick izquierdo para moverte; A para iniciar, extraer o confirmar; RB/R1 para impulso; Start para pausar; X/Y/B/LB para comprar mejoras en la base.
 
-La chatarra se recoge al pasar cerca. Extraer convierte todo el botín de la expedición en créditos; perder el casco o el tiempo hace que se pierda el botín que aún llevabas. Los créditos y mejoras quedan en `user://chatarra_save.json`.
+La chatarra se recoge al pasar cerca. Cada pieza y cada mina son escenas independientes con sus propias áreas y señales; la chatarra se distingue por silueta: círculo para turquesa, rombo para ámbar y triángulo para coral. Cada salida ofrece un contrato aleatorio de recogida, valor de carga o extracción sin daños; completarlo añade créditos al botín asegurado. Extraer convierte todo el botín de la expedición en créditos; perder el casco o el tiempo hace que se pierda el botín que aún llevabas. La pantalla de resultados desglosa las piezas recogidas, el progreso del contrato, el casco y el tiempo restante. En la base se pueden mejorar la bodega, el motor, la batería y el blindaje. El saldo, las mejoras y las estadísticas de expediciones quedan en `user://chatarra_save.json`.
 
-Durante la expedición, la línea bajo el título indica la dirección y distancia aproximada a la baliza más cercana; al llegar, recuerda que **E** asegura el botín.
+Durante la expedición, la línea bajo el título indica en ocho direcciones la orientación y distancia aproximada a la baliza más cercana; al llegar, recuerda que **E** asegura el botín.
 
-La rareza del botín depende de la distancia a las balizas: las zonas profundas ofrecen más piezas raras y valiosas, pero exigen más tiempo lejos de una extracción segura y acercan a la sonda a las minas y al dron.
+La rareza del botín depende de la distancia a las balizas: las zonas profundas ofrecen más piezas raras y valiosas, pero exigen más tiempo lejos de una extracción segura y acercan a la sonda a las minas y al dron. El dron ahora fija la posición de la sonda antes de embestir, dando una breve ventana para esquivarlo.
 
 El siguiente ajuste de diseño debería centrarse en jugar varias expediciones seguidas y equilibrar la duración, la capacidad, el valor de cada pieza y la presión de los peligros.

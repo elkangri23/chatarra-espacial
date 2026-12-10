@@ -1,6 +1,7 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]
+[ext_resource type="AudioStream" path="res://assets/audio/boost.wav" id="2_boost"]
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_player"]
 radius = 13.0
@@ -34,3 +35,7 @@ limit_left = 48
 limit_top = 48
 limit_right = 1232
 limit_bottom = 672
+
+[node name="BoostSfx" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("2_boost")
+volume_db = -8.0

@@ -1,0 +1,116 @@
+class_name ScrapDrone
+extends Node2D
+
+signal windup_started
+signal player_hit(direction: Vector2)
+
+enum Mode { APPROACH, WINDUP, DASH, RECOVER }
+
+const START_POSITION := Vector2(1125.0, 360.0)
+const APPROACH_SPEED := 74.0
+const WINDUP_DURATION := 0.72
+const DASH_DURATION := 0.48
+const DASH_SPEED := 390.0
+const RECOVER_DURATION := 1.15
+
+var active := false
+var _simulation_enabled := false
+var _target: SalvageProbe
+var _mode := Mode.APPROACH
+var _mode_time := 0.0
+var _target_position := Vector2.ZERO
+var _attack_direction := Vector2.ZERO
+var _hit_this_dash := false
+var _phase := 0.0
+
+
+func reset() -> void:
+	active = false
+	_simulation_enabled = false
+	_target = null
+	_mode = Mode.APPROACH
+	_mode_time = 0.0
+	_target_position = Vector2.ZERO
+	_attack_direction = Vector2.ZERO
+	_hit_this_dash = false
+	position = START_POSITION
+	rotation = 0.0
+	queue_redraw()
+
+
+func activate(target: SalvageProbe) -> void:
+	_target = target
+	active = true
+	_simulation_enabled = true
+	_mode = Mode.APPROACH
+	_mode_time = 0.0
+	position = START_POSITION
+	queue_redraw()
+
+
+func set_simulation_enabled(enabled: bool) -> void:
+	_simulation_enabled = enabled and active
+
+
+func _process(delta: float) -> void:
+	if not active or not _simulation_enabled or not is_instance_valid(_target):
+		return
+	_phase += delta
+	match _mode:
+		Mode.APPROACH:
+			var to_target := _target.global_position - global_position
+			if to_target.length() > 0.0:
+				rotation = to_target.angle() + PI / 2.0
+				position += to_target.normalized() * APPROACH_SPEED * delta
+			if to_target.length() <= 240.0:
+				_mode = Mode.WINDUP
+				_mode_time = WINDUP_DURATION
+				_target_position = _target.global_position
+				windup_started.emit()
+		Mode.WINDUP:
+			_mode_time -= delta
+			if _mode_time <= 0.0:
+				_attack_direction = (_target_position - global_position).normalized()
+				if _attack_direction == Vector2.ZERO:
+					_attack_direction = Vector2.LEFT
+				rotation = _attack_direction.angle() + PI / 2.0
+				_mode = Mode.DASH
+				_mode_time = DASH_DURATION
+				_hit_this_dash = false
+		Mode.DASH:
+			position += _attack_direction * DASH_SPEED * delta
+			_mode_time -= delta
+			if not _hit_this_dash and _target.global_position.distance_to(global_position) <= 30.0:
+				_hit_this_dash = true
+				player_hit.emit(_target.global_position - global_position)
+			if _mode_time <= 0.0:
+				_mode = Mode.RECOVER
+				_mode_time = RECOVER_DURATION
+		Mode.RECOVER:
+			_mode_time -= delta
+			if _mode_time <= 0.0:
+				_mode = Mode.APPROACH
+		queue_redraw()
+
+
+func _draw() -> void:
+	if not active:
+		return
+	if _mode == Mode.WINDUP:
+		draw_line(Vector2.ZERO, to_local(_target_position), Color(0.94, 0.3, 0.25, 0.55), 2.0)
+		draw_arc(Vector2.ZERO, 27.0 + sin(_phase * 18.0) * 4.0, 0.0, TAU, 28, Color("f08268"), 2.5)
+	elif _mode == Mode.DASH:
+		draw_line(Vector2.ZERO, Vector2.DOWN * 48.0, Color(0.96, 0.52, 0.25, 0.8), 4.0)
+	var points := PackedVector2Array([
+		Vector2(0.0, -14.0),
+		Vector2(13.0, 10.0),
+		Vector2(0.0, 5.0),
+		Vector2(-13.0, 10.0)
+	])
+	var drone_color := Color("f08268")
+	if _mode == Mode.WINDUP:
+		drone_color = Color("fff0a5")
+	elif _mode == Mode.RECOVER:
+		drone_color = Color("9a6d68")
+	draw_colored_polygon(points, drone_color)
+	draw_arc(Vector2.ZERO, 20.0 + sin(_phase * 5.0) * 3.0, 0.0, TAU, 28, Color(0.94, 0.42, 0.3, 0.65), 1.5)
