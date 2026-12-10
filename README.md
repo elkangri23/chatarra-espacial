@@ -50,3 +50,28 @@ Se puede iniciar una expedición, recoger recursos, decidir cuándo extraer, com
 ## Fuera del primer prototipo
 
 Multijugador, generación procedural compleja, narrativa extensa y publicación en tiendas. Primero queremos comprobar que el bucle de juego funciona.
+
+## Prototipo local
+
+El proyecto ya incluye un primer ciclo jugable: controlar la sonda, recoger tres tipos de chatarra, volver a una baliza de extracción antes de que se agote el tiempo, asegurar créditos, comprar mejoras en la base y salir de nuevo. Las minas y un dron perseguidor ponen en riesgo el casco y el botín no asegurado; el radar avisa antes de que aparezca el dron. La recogida, los impactos, la alarma y la extracción tienen señales visuales y sonoras. El progreso se guarda localmente.
+
+### Ejecutar
+
+Abre `project.godot` con Godot 4.3 o posterior y ejecuta la escena principal.
+
+### Controles
+
+- **WASD o flechas:** mover la sonda.
+- **E:** extraer cuando estés junto a una de las balizas luminosas.
+- **Esc:** pausar o reanudar la expedición.
+- **Enter:** iniciar una expedición desde la base o volver a la base desde resultados.
+- **1 / 2 / 3 en la base:** comprar capacidad, motor o batería.
+- **Mando:** stick izquierdo para moverte; A para iniciar, extraer o confirmar; Start para pausar; X/Y/B para comprar mejoras en la base.
+
+La chatarra se recoge al pasar cerca. Extraer convierte todo el botín de la expedición en créditos; perder el casco o el tiempo hace que se pierda el botín que aún llevabas. Los créditos y mejoras quedan en `user://chatarra_save.json`.
+
+Durante la expedición, la línea bajo el título indica la dirección y distancia aproximada a la baliza más cercana; al llegar, recuerda que **E** asegura el botín.
+
+La rareza del botín depende de la distancia a las balizas: las zonas profundas ofrecen más piezas raras y valiosas, pero exigen más tiempo lejos de una extracción segura y acercan a la sonda a las minas y al dron.
+
+El siguiente ajuste de diseño debería centrarse en jugar varias expediciones seguidas y equilibrar la duración, la capacidad, el valor de cada pieza y la presión de los peligros.
