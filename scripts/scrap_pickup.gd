@@ -17,6 +17,7 @@ var is_contract_target := false
 var is_repair_target := false
 var is_diversity_target := false
 var is_cargo_guidance_target := false
+var is_cargo_blocked_target := false
 var _phase := 0.0
 var _nearby_player: SalvageProbe
 
@@ -76,6 +77,13 @@ func set_cargo_guidance_target(targeted: bool) -> void:
 	if is_cargo_guidance_target == targeted:
 		return
 	is_cargo_guidance_target = targeted
+	queue_redraw()
+
+
+func set_cargo_blocked_target(targeted: bool) -> void:
+	if is_cargo_blocked_target == targeted:
+		return
+	is_cargo_blocked_target = targeted
 	queue_redraw()
 
 
@@ -185,3 +193,11 @@ func _draw() -> void:
 		for tick_index in 4:
 			var tick_direction := Vector2.from_angle(PI * 0.25 + float(tick_index) * PI * 0.5)
 			draw_line(tick_direction * (diversity_radius - 2.0), tick_direction * (diversity_radius + 3.0), diversity_color, 2.0)
+	if is_cargo_blocked_target:
+		var blocked_pulse := (sin(_phase * 5.0) + 1.0) * 0.5
+		var blocked_radius := radius + 12.0 + blocked_pulse * 2.0
+		var blocked_color := Color(0.94, 0.4, 0.34, 0.55 + blocked_pulse * 0.35)
+		draw_arc(Vector2.ZERO, blocked_radius, 0.0, TAU, 32, blocked_color, 2.0)
+		for tick_index in 4:
+			var tick_direction := Vector2.from_angle(PI * 0.25 + float(tick_index) * PI * 0.5)
+			draw_line(tick_direction * (blocked_radius - 2.0), tick_direction * (blocked_radius + 3.0), blocked_color, 2.0)
