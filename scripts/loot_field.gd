@@ -20,7 +20,7 @@ const REPAIR_KIT_DEEP_CHANCE := 0.10
 var _active_pickups: Array[ScrapPickup] = []
 
 
-func populate(beacons: Array[ExtractionBeacon], capacity_level: int, mine_positions: Array[Vector2], required_amber_count: int = 0, required_salvage_value: int = 0, prefer_deep_salvage: bool = false) -> void:
+func populate(beacons: Array[ExtractionBeacon], capacity_level: int, mine_positions: Array[Vector2], required_amber_count: int = 0, required_salvage_value: int = 0, prefer_deep_salvage: bool = false, required_coral_count: int = 0) -> void:
 	clear_field()
 	if beacons.is_empty():
 		return
@@ -35,10 +35,20 @@ func populate(beacons: Array[ExtractionBeacon], capacity_level: int, mine_positi
 		candidates.append(candidate_value)
 	var spawn_positions := _select_spawn_positions(candidates, pickup_count, mine_positions)
 	var guaranteed_amber_positions := _select_farthest_positions(spawn_positions, required_amber_count, beacons)
+	var guaranteed_coral_positions := _select_farthest_positions(spawn_positions, required_coral_count, beacons)
 	for spawn_position in spawn_positions:
 		var distance_to_beacon := _nearest_beacon_distance(spawn_position, beacons)
 		var pickup := PICKUP_SCENE.instantiate() as ScrapPickup
-		pickup.kind = ScrapPickup.Kind.AMBER if guaranteed_amber_positions.has(spawn_position) else _roll_kind(random, distance_to_beacon)
+		if guaranteed_amber_positions.has(spawn_position):
+			pickup.kind = ScrapPickup.Kind.AMBER
+		elif guaranteed_coral_positions.has(spawn_position):
+			pickup.kind = ScrapPickup.Kind.CORAL
+		else:
+			pickup.kind = _roll_kind(random, distance_to_beacon)
+		pickup.is_contract_target = (
+			(required_amber_count > 0 and pickup.kind == ScrapPickup.Kind.AMBER)
+			or (required_coral_count > 0 and pickup.kind == ScrapPickup.Kind.CORAL)
+		)
 		pickup.position = spawn_position
 		pickup.collected.connect(_on_pickup_collected)
 		add_child(pickup)
@@ -140,6 +150,14 @@ func consume_pickup(pickup: ScrapPickup) -> void:
 	_active_pickups.erase(pickup)
 
 
+func clear_contract_targets() -> void:
+	for pickup in _active_pickups:
+		if not is_instance_valid(pickup) or not pickup.is_contract_target:
+			continue
+		pickup.is_contract_target = false
+		pickup.queue_redraw()
+
+
 func retry_nearby_repair_collection(probe: SalvageProbe) -> void:
 	for pickup in _active_pickups:
 		if not is_instance_valid(pickup) or pickup.is_queued_for_deletion():
@@ -161,6 +179,19 @@ func active_pickup_count(kind: int = -1) -> int:
 			continue
 		count += 1
 	return count
+
+
+func nearest_pickup(kind: int, from_position: Vector2) -> ScrapPickup:
+	var nearest: ScrapPickup = null
+	var nearest_distance := INF
+	for pickup in _active_pickups:
+		if not is_instance_valid(pickup) or pickup.is_queued_for_deletion() or pickup.kind != kind:
+			continue
+		var distance := from_position.distance_squared_to(pickup.global_position)
+		if distance < nearest_distance:
+			nearest = pickup
+			nearest_distance = distance
+	return nearest
 
 
 func active_salvage_value() -> int:

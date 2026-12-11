@@ -18,6 +18,9 @@ static func configure_defaults() -> void:
 	_bind_action("game_buy_engine", [KEY_2], [JOY_BUTTON_Y])
 	_bind_action("game_buy_battery", [KEY_3], [JOY_BUTTON_B])
 	_bind_action("game_buy_armor", [KEY_4], [JOY_BUTTON_LEFT_SHOULDER])
+	_bind_action("game_buy_scanner", [KEY_5], [JOY_BUTTON_DPAD_UP])
+	_bind_action("game_contract_previous", [KEY_Q], [JOY_BUTTON_DPAD_LEFT])
+	_bind_action("game_contract_next", [KEY_E], [JOY_BUTTON_DPAD_RIGHT])
 
 
 static func _bind_action(action: StringName, keycodes: Array, joypad_buttons: Array = [], joypad_axes: Array = []) -> void:

@@ -13,6 +13,7 @@ const SYMBOLS := ["●", "◆", "▲"]
 
 @export var kind := 0
 
+var is_contract_target := false
 var _phase := 0.0
 var _nearby_player: SalvageProbe
 
@@ -125,3 +126,11 @@ func _draw() -> void:
 		var repair_sparkle_position := repair_sparkle_direction * (radius + 5.0)
 		var repair_sparkle_alpha := 0.5 + (sin(_phase * 4.0) + 1.0) * 0.2
 		draw_circle(repair_sparkle_position, 1.8, Color(0.94, 1.0, 0.72, repair_sparkle_alpha))
+	if is_contract_target:
+		var target_pulse := (sin(_phase * 5.0) + 1.0) * 0.5
+		var target_radius := radius + 9.0 + target_pulse * 2.0
+		var target_color := Color(1.0, 0.94, 0.72, 0.55 + target_pulse * 0.35)
+		draw_arc(Vector2.ZERO, target_radius, 0.0, TAU, 32, target_color, 2.0)
+		for tick_index in 4:
+			var tick_direction := Vector2.from_angle(PI * 0.25 + float(tick_index) * PI * 0.5)
+			draw_line(tick_direction * (target_radius - 2.0), tick_direction * (target_radius + 3.0), target_color, 2.0)

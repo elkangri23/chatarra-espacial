@@ -18,6 +18,7 @@ const MINE_CANDIDATES := [
 ]
 
 var _mines: Array[MineHazard] = []
+var _scanner_target: MineHazard
 
 
 func _ready() -> void:
@@ -31,6 +32,7 @@ func _ready() -> void:
 
 
 func reset_for_expedition(beacons: Array[ExtractionBeacon]) -> void:
+	set_scanner_target(null)
 	var candidates: Array = MINE_CANDIDATES.duplicate()
 	candidates.shuffle()
 	var selected: Array[Vector2] = []
@@ -80,6 +82,14 @@ func nearest_mine_to(position_to_check: Vector2) -> MineHazard:
 			nearest = mine
 			nearest_distance = distance
 	return nearest
+
+
+func set_scanner_target(target: MineHazard) -> void:
+	if is_instance_valid(_scanner_target) and _scanner_target != target:
+		_scanner_target.set_scanner_detected(false)
+	_scanner_target = target
+	if is_instance_valid(_scanner_target):
+		_scanner_target.set_scanner_detected(true)
 
 
 func mine_positions() -> Array[Vector2]:

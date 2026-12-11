@@ -5,11 +5,20 @@ signal triggered(mine: MineHazard)
 
 var _phase := 0.0
 var _armed := true
+var _scanner_detected := false
 
 
 func reset_at(new_position: Vector2) -> void:
 	position = new_position
 	_armed = true
+	set_scanner_detected(false)
+
+
+func set_scanner_detected(detected: bool) -> void:
+	if _scanner_detected == detected:
+		return
+	_scanner_detected = detected
+	queue_redraw()
 
 
 func _ready() -> void:
@@ -41,3 +50,10 @@ func _draw() -> void:
 	draw_arc(Vector2.ZERO, 16.0 + pulse * 2.0, 0.0, TAU, 24, Color("f08268"), 1.5)
 	draw_line(Vector2(-6.0, -6.0), Vector2(6.0, 6.0), Color("f08268"), 2.0)
 	draw_line(Vector2(6.0, -6.0), Vector2(-6.0, 6.0), Color("f08268"), 2.0)
+	if _scanner_detected:
+		var scan_radius := 25.0 + pulse * 3.0
+		var scan_color := Color(0.47, 0.85, 0.82, 0.65 + pulse * 0.25)
+		draw_arc(Vector2.ZERO, scan_radius, 0.0, TAU, 32, scan_color, 2.0)
+		for tick_index in 4:
+			var tick_direction := Vector2.from_angle(float(tick_index) * PI * 0.5)
+			draw_line(tick_direction * (scan_radius - 2.0), tick_direction * (scan_radius + 3.0), scan_color, 2.0)
