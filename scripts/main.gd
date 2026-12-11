@@ -821,33 +821,41 @@ func _repair_kit_guidance() -> String:
 	return " · KIT %s %d u." % [_direction_glyph(nearest_kit.global_position), distance]
 
 
-func _salvage_diversity_guidance() -> String:
+func _nearest_salvage_diversity_target() -> ScrapPickup:
 	if _salvage_diversity_bonus() > 0:
-		return "MUESTRA COMPLETA · +%d CR." % SALVAGE_DIVERSITY_REWARD
+		return null
 	var free_cargo_slots := _cargo_capacity() - cargo_slots
 	var nearest_target: ScrapPickup
 	var nearest_distance_squared := INF
-	var missing_piece_too_large := false
 	for kind in range(ScrapPickup.Kind.REPAIR):
 		if salvaged_by_kind[kind] > 0:
 			continue
 		var candidate := loot_field.nearest_pickup(kind, player.global_position)
-		if candidate == null:
-			continue
-		if candidate.get_cargo_size() > free_cargo_slots:
-			missing_piece_too_large = true
+		if candidate == null or candidate.get_cargo_size() > free_cargo_slots:
 			continue
 		var distance_squared := player.global_position.distance_squared_to(candidate.global_position)
 		if distance_squared < nearest_distance_squared:
 			nearest_target = candidate
 			nearest_distance_squared = distance_squared
+	return nearest_target
+
+
+func _salvage_diversity_guidance() -> String:
+	if _salvage_diversity_bonus() > 0:
+		return "MUESTRA COMPLETA · +%d CR." % SALVAGE_DIVERSITY_REWARD
+	var free_cargo_slots := _cargo_capacity() - cargo_slots
+	var nearest_target := _nearest_salvage_diversity_target()
 	if nearest_target == null:
 		if free_cargo_slots <= 0:
 			return "MUESTRA · SIN ESPACIO EN BODEGA"
-		if missing_piece_too_large:
-			return "MUESTRA %d/3 · BODEGA INSUFICIENTE" % _salvage_diversity_count()
+		for kind in range(ScrapPickup.Kind.REPAIR):
+			if salvaged_by_kind[kind] > 0:
+				continue
+			var unavailable_target := loot_field.nearest_pickup(kind, player.global_position)
+			if unavailable_target != null and unavailable_target.get_cargo_size() > free_cargo_slots:
+				return "MUESTRA %d/3 · BODEGA INSUFICIENTE" % _salvage_diversity_count()
 		return "MUESTRA %d/3 · SIN PIEZA EN CAMPO" % _salvage_diversity_count()
-	var distance := roundi(sqrt(nearest_distance_squared))
+	var distance := roundi(player.global_position.distance_to(nearest_target.global_position))
 	return "MUESTRA %d/3 · %s %s · %d u." % [_salvage_diversity_count(), ScrapPickup.LABELS[nearest_target.kind], _direction_glyph(nearest_target.global_position), distance]
 
 
@@ -1054,6 +1062,14 @@ func _refresh_hud() -> void:
 	)
 	for beacon in beacons:
 		beacon.set_extraction_status(cargo_at_risk, bonus_ready)
+	var repair_target: ScrapPickup
+	if expedition_active and hull < _max_hull():
+		repair_target = loot_field.nearest_pickup(ScrapPickup.Kind.REPAIR, player.global_position)
+	loot_field.set_repair_target(repair_target)
+	var diversity_target: ScrapPickup
+	if expedition_active:
+		diversity_target = _nearest_salvage_diversity_target()
+	loot_field.set_diversity_target(diversity_target)
 	match state:
 		GameState.BASE:
 			var offer_count := _contract_offer_count()

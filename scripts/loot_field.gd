@@ -18,6 +18,8 @@ const REPAIR_KIT_MID_CHANCE := 0.08
 const REPAIR_KIT_DEEP_CHANCE := 0.10
 
 var _active_pickups: Array[ScrapPickup] = []
+var _repair_target: ScrapPickup
+var _diversity_target: ScrapPickup
 
 
 func populate(beacons: Array[ExtractionBeacon], capacity_level: int, mine_positions: Array[Vector2], required_amber_count: int = 0, required_salvage_value: int = 0, prefer_deep_salvage: bool = false, required_coral_count: int = 0) -> void:
@@ -140,6 +142,8 @@ func _ensure_minimum_salvage_value(target_value: int, beacons: Array[ExtractionB
 
 
 func clear_field() -> void:
+	set_repair_target(null)
+	set_diversity_target(null)
 	for pickup in _active_pickups:
 		if is_instance_valid(pickup):
 			pickup.queue_free()
@@ -147,7 +151,27 @@ func clear_field() -> void:
 
 
 func consume_pickup(pickup: ScrapPickup) -> void:
+	if _repair_target == pickup:
+		set_repair_target(null)
+	if _diversity_target == pickup:
+		set_diversity_target(null)
 	_active_pickups.erase(pickup)
+
+
+func set_repair_target(target: ScrapPickup) -> void:
+	if is_instance_valid(_repair_target) and _repair_target != target:
+		_repair_target.set_repair_target(false)
+	_repair_target = target
+	if is_instance_valid(_repair_target):
+		_repair_target.set_repair_target(true)
+
+
+func set_diversity_target(target: ScrapPickup) -> void:
+	if is_instance_valid(_diversity_target) and _diversity_target != target:
+		_diversity_target.set_diversity_target(false)
+	_diversity_target = target
+	if is_instance_valid(_diversity_target):
+		_diversity_target.set_diversity_target(true)
 
 
 func clear_contract_targets() -> void:

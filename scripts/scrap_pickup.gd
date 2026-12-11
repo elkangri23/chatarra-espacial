@@ -14,6 +14,8 @@ const SYMBOLS := ["●", "◆", "▲"]
 @export var kind := 0
 
 var is_contract_target := false
+var is_repair_target := false
+var is_diversity_target := false
 var _phase := 0.0
 var _nearby_player: SalvageProbe
 
@@ -53,6 +55,20 @@ func get_credit_value() -> int:
 
 func get_cargo_size() -> int:
 	return CARGO_SIZES[clampi(kind, 0, CARGO_SIZES.size() - 1)]
+
+
+func set_repair_target(targeted: bool) -> void:
+	if is_repair_target == targeted:
+		return
+	is_repair_target = targeted
+	queue_redraw()
+
+
+func set_diversity_target(targeted: bool) -> void:
+	if is_diversity_target == targeted:
+		return
+	is_diversity_target = targeted
+	queue_redraw()
 
 
 func get_salvage_color() -> Color:
@@ -145,3 +161,19 @@ func _draw() -> void:
 		for tick_index in 4:
 			var tick_direction := Vector2.from_angle(PI * 0.25 + float(tick_index) * PI * 0.5)
 			draw_line(tick_direction * (target_radius - 2.0), tick_direction * (target_radius + 3.0), target_color, 2.0)
+	if is_repair_target:
+		var repair_target_pulse := (sin(_phase * 5.0) + 1.0) * 0.5
+		var repair_target_radius := radius + 11.0 + repair_target_pulse * 2.0
+		var repair_target_color := Color(0.76, 0.96, 0.48, 0.55 + repair_target_pulse * 0.35)
+		draw_arc(Vector2.ZERO, repair_target_radius, 0.0, TAU, 32, repair_target_color, 2.0)
+		for tick_index in 4:
+			var tick_direction := Vector2.from_angle(float(tick_index) * PI * 0.5)
+			draw_line(tick_direction * (repair_target_radius - 2.0), tick_direction * (repair_target_radius + 3.0), repair_target_color, 2.0)
+	if is_diversity_target:
+		var diversity_pulse := (sin(_phase * 4.0) + 1.0) * 0.5
+		var diversity_radius := radius + 14.0 + diversity_pulse * 2.5
+		var diversity_color := Color(0.47, 0.9, 0.83, 0.55 + diversity_pulse * 0.35)
+		draw_arc(Vector2.ZERO, diversity_radius, 0.0, TAU, 32, diversity_color, 2.0)
+		for tick_index in 4:
+			var tick_direction := Vector2.from_angle(PI * 0.25 + float(tick_index) * PI * 0.5)
+			draw_line(tick_direction * (diversity_radius - 2.0), tick_direction * (diversity_radius + 3.0), diversity_color, 2.0)
