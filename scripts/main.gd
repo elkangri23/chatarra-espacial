@@ -450,6 +450,7 @@ func _finish_expedition(success: bool, message: String) -> void:
 		salvage_report += " · KITS DE REPARACIÓN %d" % repair_kits_used
 	var run_report := "CASCO %d/%d · IMPACTOS %d · CARGA %d/%d · DURACIÓN %s · RESTANTE %s" % [hull, _max_hull(), damage_taken_this_run, cargo_slots, _cargo_capacity(), _format_time(elapsed_time), _format_time(remaining_time)]
 	if success:
+		_nearest_beacon_to_player().play_extraction_pulse()
 		_play_sfx(SFX_EXTRACT)
 		var contract_bonus := _contract_reward() if _contract_is_complete() else 0
 		var contract_report := _contract_result_report(true, contract_bonus)
@@ -608,6 +609,8 @@ func _contract_result_report(success: bool, reward: int) -> String:
 	if objective.is_empty():
 		return "CONTRATO SIN DATOS"
 	if not success:
+		if _contract_is_complete():
+			return "CONTRATO %s · COMPLETADO, BONUS %d CR. PERDIDO" % [objective, _contract_reward()]
 		return "CONTRATO %s · NO ASEGURADO" % objective
 	if reward > 0:
 		return "CONTRATO %s · CUMPLIDO" % objective
@@ -721,9 +724,11 @@ func _refresh_hud() -> void:
 	status_label.add_theme_color_override("font_color", Color("77d8d0"))
 	pause_overlay.visible = state == GameState.PAUSED
 	hazard_field.visible = state == GameState.EXPEDITION or state == GameState.PAUSED
-	var contract_ready := state == GameState.EXPEDITION and _contract_is_complete()
+	var expedition_active := state == GameState.EXPEDITION or state == GameState.PAUSED
+	var cargo_at_risk := expedition_active and cargo_value > 0
+	var contract_ready := expedition_active and _contract_is_complete()
 	for beacon in beacons:
-		beacon.set_contract_ready(contract_ready)
+		beacon.set_extraction_status(cargo_at_risk, contract_ready)
 	match state:
 		GameState.BASE:
 			subtitle_label.text = "BASE DE OPERACIONES  /  SONDA %02d" % (1 + engine_level)
@@ -750,6 +755,8 @@ func _refresh_hud() -> void:
 			var remaining_pickups := loot_field.active_pickup_count()
 			var remaining_repair_kits := loot_field.active_pickup_count(ScrapPickup.Kind.REPAIR)
 			status_label.text += "\nSEÑALES %d · KITS %d%s" % [remaining_pickups, remaining_repair_kits, " · CAMPO AGOTADO" if remaining_pickups == 0 else ""]
+			var contract_bonus_at_risk := _contract_reward() if _contract_is_complete() else 0
+			status_label.text += "\nCOBRO %d CR. · CARGA %d + BONUS %d" % [cargo_value + contract_bonus_at_risk, cargo_value, contract_bonus_at_risk]
 			var cargo_fill := float(cargo_slots) / float(_cargo_capacity())
 			var nearest_mine := hazard_field.nearest_mine_to(player.global_position)
 			var mine_distance := INF
@@ -789,7 +796,9 @@ func _refresh_hud() -> void:
 			var paused_pickup_status := "SEÑALES %d · KITS %d" % [paused_pickup_count, paused_repair_kit_count]
 			if paused_pickup_count == 0:
 				paused_pickup_status += " · CAMPO AGOTADO"
-			status_label.text = "⏸  %s · RIESGO %d CR.\n%s  ·  CASCO  %d/%d\n%s\n%s" % [_format_time(remaining_time), cargo_value, _cargo_status_text(), hull, _max_hull(), paused_pickup_status, _contract_pause_summary()]
+			var paused_contract_bonus := _contract_reward() if _contract_is_complete() else 0
+			var paused_payout_summary := "COBRO %d CR. · CARGA %d + BONUS %d" % [cargo_value + paused_contract_bonus, cargo_value, paused_contract_bonus]
+			status_label.text = "⏸  %s · RIESGO %d CR.\n%s  ·  CASCO  %d/%d\n%s\n%s\n%s" % [_format_time(remaining_time), cargo_value, _cargo_status_text(), hull, _max_hull(), paused_pickup_status, _contract_pause_summary(), paused_payout_summary]
 			var shake_status := "ACTIVA" if camera_shake_enabled else "DESACTIVADA"
 			var sound_status := "ACTIVOS" if sound_effects_enabled else "SILENCIADOS"
 			pause_label.text = "PAUSA\nESC / ENTER / START / A PARA REANUDAR\nF5 / R3: SACUDIDA %s\nF6 / L3: SONIDOS %s" % [shake_status, sound_status]
@@ -829,14 +838,13 @@ func _toggle_camera_shake() -> void:
 func _toggle_sound_effects() -> void:
 	var previous_value := sound_effects_enabled
 	sound_effects_enabled = not sound_effects_enabled
-	player.set_sound_enabled(sound_effects_enabled)
-	if not sound_effects_enabled:
-		sfx_player.stop()
 	if not _save_progress():
 		sound_effects_enabled = previous_value
-		player.set_sound_enabled(sound_effects_enabled)
 		_set_toast("NO SE PUDO GUARDAR EL AJUSTE")
 	else:
+		player.set_sound_enabled(sound_effects_enabled)
+		if not sound_effects_enabled:
+			sfx_player.stop()
 		_set_toast("SONIDOS %s" % ("ACTIVADOS" if sound_effects_enabled else "SILENCIADOS"))
 	_refresh_hud()
 
@@ -901,12 +909,12 @@ func _format_time(seconds: float) -> String:
 
 func _load_progress() -> void:
 	var data := _read_progress_data(SAVE_PATH)
-	if not data is Dictionary:
+	if not _is_progress_data_valid(data):
 		var recovered_save := false
 		var recovery_paths: Array[String] = [SAVE_TEMP_PATH, SAVE_BACKUP_PATH]
 		for recovery_path in recovery_paths:
 			var recovery_data := _read_progress_data(recovery_path)
-			if not recovery_data is Dictionary:
+			if not _is_progress_data_valid(recovery_data):
 				continue
 			if FileAccess.file_exists(SAVE_PATH) and not _remove_file_if_exists(SAVE_PATH):
 				return
@@ -946,7 +954,7 @@ func _load_progress() -> void:
 func _save_progress() -> bool:
 	var current_save_data := _read_progress_data(SAVE_PATH)
 	var backup_save_data := _read_progress_data(SAVE_BACKUP_PATH)
-	if not current_save_data is Dictionary and backup_save_data is Dictionary:
+	if not _is_progress_data_valid(current_save_data) and _is_progress_data_valid(backup_save_data):
 		if FileAccess.file_exists(SAVE_PATH) and not _remove_file_if_exists(SAVE_PATH):
 			return false
 		var restore_error := DirAccess.rename_absolute(
@@ -984,6 +992,9 @@ func _save_progress() -> bool:
 	if not write_succeeded:
 		_remove_file_if_exists(SAVE_TEMP_PATH)
 		return false
+	if not _is_progress_data_valid(_read_progress_data(SAVE_TEMP_PATH)):
+		_remove_file_if_exists(SAVE_TEMP_PATH)
+		return false
 
 	var save_absolute := ProjectSettings.globalize_path(SAVE_PATH)
 	var temp_absolute := ProjectSettings.globalize_path(SAVE_TEMP_PATH)
@@ -1014,6 +1025,29 @@ func _read_progress_data(path: String) -> Variant:
 	var data: Variant = JSON.parse_string(file.get_as_text())
 	file.close()
 	return data
+
+
+func _is_progress_data_valid(data: Variant) -> bool:
+	if not data is Dictionary:
+		return false
+	var required_fields: Array[String] = [
+		"credits",
+		"capacity_level",
+		"engine_level",
+		"battery_level",
+		"armor_level",
+		"best_run_value",
+		"total_expeditions",
+		"successful_extractions",
+		"lost_expeditions"
+	]
+	for field in required_fields:
+		if not data.has(field):
+			return false
+		var value: Variant = data[field]
+		if not value is int and not value is float:
+			return false
+	return true
 
 
 func _remove_file_if_exists(path: String) -> bool:
