@@ -124,7 +124,7 @@ func _ensure_minimum_salvage_value(target_value: int, beacons: Array[ExtractionB
 		var candidate_distance := -1.0 if prefer_deep else INF
 		for index in _active_pickups.size():
 			var pickup := _active_pickups[index]
-			if pickup.kind == ScrapPickup.Kind.CORAL:
+			if pickup.kind == ScrapPickup.Kind.CORAL or pickup.kind == ScrapPickup.Kind.REPAIR:
 				continue
 			var distance := _nearest_beacon_distance(pickup.global_position, beacons)
 			var is_better_candidate := distance > candidate_distance if prefer_deep else distance < candidate_distance

@@ -18,13 +18,24 @@ var _phase := 0.0
 var _nearby_player: SalvageProbe
 
 
-static func hud_legend() -> String:
+static func hud_legend(salvaged_counts: Array[int]) -> String:
 	var legend := "CHATARRA:"
 	for index in LABELS.size():
 		if index > 0:
 			legend += " ·"
-		legend += " %s %s %d/%d" % [SYMBOLS[index], LABELS[index], VALUES[index], CARGO_SIZES[index]]
+		var collected_marker := " ✓" if index < salvaged_counts.size() and salvaged_counts[index] > 0 else ""
+		legend += " %s %s %d/%d%s" % [SYMBOLS[index], LABELS[index], VALUES[index], CARGO_SIZES[index], collected_marker]
 	return legend + " · ✚ REPARACIÓN +1 CASCO"
+
+
+static func diversity_checklist(salvaged_counts: Array[int]) -> String:
+	var checklist := "MUESTRA:"
+	for index in LABELS.size():
+		if index > 0:
+			checklist += " ·"
+		var collected_marker := "✓" if index < salvaged_counts.size() and salvaged_counts[index] > 0 else "—"
+		checklist += " %s %s" % [LABELS[index], collected_marker]
+	return checklist
 
 
 static func format_salvage_counts(counts: Array[int]) -> String:
