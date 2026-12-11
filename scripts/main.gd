@@ -21,6 +21,7 @@ const CONTRACT_STANDARD_REWARD := 18
 const CONTRACT_FAST_REWARD := 28
 const CONTRACT_CYCLE_REWARD := 35
 const SALVAGE_DIVERSITY_REWARD := 12
+const CONTRACT_SHORT_LABELS := ["ÁMB", "CARGA", "LIMPIO", "RÁPIDO", "CORAL"]
 const SFX_COLLECT := preload("res://assets/audio/collect.wav")
 const SFX_IMPACT := preload("res://assets/audio/impact.wav")
 const SFX_WARNING := preload("res://assets/audio/warning.wav")
@@ -70,6 +71,7 @@ var total_expeditions := 0
 var successful_extractions := 0
 var lost_expeditions := 0
 var total_lost_cargo_value := 0
+var total_impacts_taken := 0
 var contract_bonuses_collected := 0
 var completed_contract_cycles := 0
 var current_extraction_streak := 0
@@ -88,6 +90,7 @@ var cargo_warning_sent := false
 var salvaged_by_kind: Array[int] = [0, 0, 0]
 var collected_salvage_by_kind: Array[int] = [0, 0, 0]
 var repair_kits_used := 0
+var total_repair_kits_used := 0
 var hull := 3
 var damage_taken_this_run := 0
 var remaining_time := BASE_RUN_TIME
@@ -100,6 +103,7 @@ var mine_warning_levels: Dictionary = {}
 var drone_active := false
 var drone_warning_sent := false
 var low_time_warning_sent := false
+var final_time_warning_sent := false
 var contract_completion_notified := false
 var salvage_diversity_notified := false
 var fast_contract_warning_sent := false
@@ -134,8 +138,11 @@ func _ready() -> void:
 	drone.windup_started.connect(_on_drone_windup_started)
 	drone.player_hit.connect(_on_drone_player_hit)
 	player.boost_started.connect(_on_player_boost_started)
+	player.boost_ready.connect(_on_player_boost_ready)
 	loot_field.pickup_collected.connect(_on_pickup_collected)
 	hazard_field.mine_triggered.connect(_on_mine_triggered)
+	for beacon in beacons:
+		beacon.player_entered_range.connect(_on_beacon_entered_range)
 	_refresh_hud()
 
 
@@ -193,6 +200,10 @@ func _process(delta: float) -> void:
 			low_time_warning_sent = true
 			_set_toast("TIEMPO CRÍTICO · QUEDAN 20 SEGUNDOS", TOAST_PRIORITY_CRITICAL)
 			_play_sfx(SFX_WARNING)
+		if remaining_time <= 5.0 and not final_time_warning_sent:
+			final_time_warning_sent = true
+			_set_toast("ÚLTIMOS 5 SEGUNDOS · EXTRAE YA", TOAST_PRIORITY_CRITICAL)
+			_play_sfx(SFX_WARNING, 1.35)
 
 		if elapsed_time >= 28.0 and not drone_warning_sent:
 			drone_warning_sent = true
@@ -334,6 +345,7 @@ func _start_expedition() -> void:
 	drone_active = false
 	drone_warning_sent = false
 	low_time_warning_sent = false
+	final_time_warning_sent = false
 	contract_completion_notified = false
 	salvage_diversity_notified = false
 	fast_contract_warning_sent = false
@@ -385,9 +397,10 @@ func _on_pickup_collected(pickup: ScrapPickup) -> void:
 		loot_field.consume_pickup(pickup)
 		hull = mini(hull + 1, _max_hull())
 		repair_kits_used += 1
+		total_repair_kits_used += 1
 		_set_toast("REPARACIÓN · CASCO +1", TOAST_PRIORITY_ALERT)
 		_spawn_burst(pickup.global_position, pickup.get_salvage_color(), 12)
-		_play_sfx(SFX_COLLECT)
+		_play_sfx(SFX_COLLECT, 0.82)
 		pickup.queue_free()
 		_refresh_hud()
 		queue_redraw()
@@ -437,6 +450,7 @@ func _on_mine_triggered(mine: MineHazard) -> void:
 func _damage_player(direction: Vector2, source: String) -> void:
 	if invulnerability_time > 0.0:
 		return
+	total_impacts_taken += 1
 	damage_taken_this_run += 1
 	hull -= 1
 	invulnerability_time = 1.3
@@ -447,6 +461,11 @@ func _damage_player(direction: Vector2, source: String) -> void:
 	var impact_priority := TOAST_PRIORITY_ALERT
 	if contract_type == ContractType.CLEAN_EXTRACTION and damage_taken_this_run == 1:
 		impact_message += " · CONTRATO LIMPIO FALLIDO"
+		impact_priority = TOAST_PRIORITY_CRITICAL
+	if hull == 1:
+		impact_message = "CASCO CRÍTICO · UN GOLPE MÁS DESTRUYE LA SONDA"
+		if contract_type == ContractType.CLEAN_EXTRACTION and damage_taken_this_run > 0:
+			impact_message += " · LIMPIO FALLIDO"
 		impact_priority = TOAST_PRIORITY_CRITICAL
 	_set_toast(impact_message, impact_priority)
 	_start_camera_shake(6.5)
@@ -464,7 +483,7 @@ func _on_drone_windup_started(intercepting: bool) -> void:
 	var warning := "DRON TE ANTICIPA · CAMBIA DE RUMBO" if intercepting else "DRON FIJA TU POSICIÓN · ESQUIVA"
 	var warning_priority := TOAST_PRIORITY_CRITICAL if intercepting else TOAST_PRIORITY_ALERT
 	_set_toast(warning, warning_priority)
-	_play_sfx(SFX_WARNING)
+	_play_sfx(SFX_WARNING, 1.2 if intercepting else 0.85)
 
 
 func _on_drone_player_hit(direction: Vector2) -> void:
@@ -477,6 +496,21 @@ func _on_player_boost_started() -> void:
 		return
 	boost_evasion_remaining = BOOST_EVASION_DURATION
 	invulnerability_time = maxf(invulnerability_time, BOOST_EVASION_DURATION)
+
+
+func _on_player_boost_ready() -> void:
+	if state != GameState.EXPEDITION or not sound_effects_enabled or sfx_player.playing:
+		return
+	_play_sfx(SFX_COLLECT, 1.65)
+
+
+func _on_beacon_entered_range(beacon: ExtractionBeacon) -> void:
+	if state != GameState.EXPEDITION or cargo_value <= 0:
+		return
+	beacon.play_extraction_pulse()
+	_set_toast("BALIZA · E / A PARA ASEGURAR %d CR." % _projected_extraction_value(), TOAST_PRIORITY_INFO)
+	if not sfx_player.playing:
+		_play_sfx(SFX_COLLECT, 1.12)
 
 
 func _start_camera_shake(strength: float) -> void:
@@ -578,13 +612,20 @@ func _finish_expedition(success: bool, message: String) -> void:
 			result_message += "\nNo se pudo guardar el progreso."
 	else:
 		var streak_broken := current_extraction_streak > 0
+		var streak_bonus_lost := _streak_reward_for(current_extraction_streak + 1) if streak_broken else 0
+		var cycle_bonus_lost := contract_deck.is_empty() and secured_contracts_this_cycle.size() == CONTRACTS_PER_CYCLE - 1
 		current_extraction_streak = 0
 		lost_expeditions += 1
 		total_lost_cargo_value += cargo_value
 		var contract_report := _contract_result_report(false, 0)
-		var streak_report := "\nRACHA ROTA · RÉCORD %d" % best_extraction_streak if streak_broken else ""
+		var streak_report := ""
+		if streak_broken:
+			streak_report = "\nRACHA ROTA · RÉCORD %d" % best_extraction_streak
+			if streak_bonus_lost > 0:
+				streak_report += " · +%d CR. NO COBRADOS" % streak_bonus_lost
+		var cycle_report := "\nCICLO INCOMPLETO · %d/%d · +%d CR. PERDIDOS" % [secured_contracts_this_cycle.size(), CONTRACTS_PER_CYCLE, CONTRACT_CYCLE_REWARD] if cycle_bonus_lost else ""
 		var diversity_lost_report := "\nMUESTRA COMPLETA PERDIDA · +%d CR." % diversity_bonus if diversity_bonus > 0 else ""
-		result_message = "%s · PERDISTE %d CR. · ACUMULADO %d CR.%s%s\n%s\n%s\n%s" % [message, cargo_value, total_lost_cargo_value, streak_report, diversity_lost_report, salvage_report, contract_report, run_report]
+		result_message = "%s · PERDISTE %d CR. · ACUMULADO %d CR.%s%s%s\n%s\n%s\n%s" % [message, cargo_value, total_lost_cargo_value, streak_report, cycle_report, diversity_lost_report, salvage_report, contract_report, run_report]
 		if not _save_progress():
 			result_message += "\nNo se pudo guardar el progreso."
 	_refresh_hud()
@@ -593,26 +634,22 @@ func _finish_expedition(success: bool, message: String) -> void:
 
 func _buy_upgrade(upgrade: String) -> void:
 	var level := 0
-	var cost := 0
 	match upgrade:
 		"capacity":
 			level = capacity_level
-			cost = 25 + capacity_level * 20
 		"engine":
 			level = engine_level
-			cost = 35 + engine_level * 25
 		"battery":
 			level = battery_level
-			cost = 30 + battery_level * 20
 		"armor":
 			level = armor_level
-			cost = 40 + armor_level * 30
 		"scanner":
 			level = scanner_level
-			cost = 30 + scanner_level * 25
 		"capacitor":
 			level = capacitor_level
-			cost = 35 + capacitor_level * 25
+	var cost := _upgrade_cost(upgrade, level)
+	if cost <= 0:
+		return
 	if level >= 2:
 		_set_toast("MEJORA AL MÁXIMO")
 	elif credits < cost:
@@ -622,7 +659,7 @@ func _buy_upgrade(upgrade: String) -> void:
 		_adjust_upgrade_level(upgrade, 1)
 		_apply_upgrades()
 		if _save_progress():
-			_set_toast("MEJORA INSTALADA")
+			_set_toast(_upgrade_confirmation(upgrade))
 			_play_sfx(SFX_COLLECT)
 		else:
 			credits += cost
@@ -799,6 +836,14 @@ func _secured_contract_count() -> int:
 	return secured_contracts_this_cycle.size()
 
 
+func _contract_cycle_checklist_text() -> String:
+	var checklist := "ROTACIÓN:"
+	for contract_index in range(CONTRACTS_PER_CYCLE):
+		var marker := "✓" if secured_contracts_this_cycle.has(contract_index) else "—"
+		checklist += " %s%s" % [marker, CONTRACT_SHORT_LABELS[contract_index]]
+	return checklist
+
+
 func _salvage_diversity_count() -> int:
 	var distinct_types := 0
 	for index in range(ScrapPickup.Kind.REPAIR):
@@ -830,8 +875,8 @@ func _nearest_salvage_diversity_target() -> ScrapPickup:
 	for kind in range(ScrapPickup.Kind.REPAIR):
 		if salvaged_by_kind[kind] > 0:
 			continue
-		var candidate := loot_field.nearest_pickup(kind, player.global_position)
-		if candidate == null or candidate.get_cargo_size() > free_cargo_slots:
+		var candidate := loot_field.nearest_fitting_salvage(player.global_position, free_cargo_slots, kind)
+		if candidate == null:
 			continue
 		var distance_squared := player.global_position.distance_squared_to(candidate.global_position)
 		if distance_squared < nearest_distance_squared:
@@ -931,11 +976,11 @@ func _contract_progress_text() -> String:
 			var coral_in_field := loot_field.active_pickup_count(ScrapPickup.Kind.CORAL)
 			objective = "OBJETIVO: CORAL %d/%d · CAMPO %d · %s · +%d CR." % [mini(salvaged_by_kind[ScrapPickup.Kind.CORAL], CONTRACT_CORAL_TARGET), CONTRACT_CORAL_TARGET, coral_in_field, _contract_target_guidance(ScrapPickup.Kind.CORAL), CONTRACT_CORAL_REWARD]
 		ContractType.HIGH_VALUE_HAUL:
-			objective = "OBJETIVO: CARGA %d/%d · CAMPO %d CR. · PREMIO %d CR." % [mini(cargo_value, CONTRACT_HAUL_TARGET), CONTRACT_HAUL_TARGET, salvage_value_in_field, CONTRACT_STANDARD_REWARD]
+			objective = "OBJETIVO: CARGA %d/%d · CAMPO %d CR. · %s · PREMIO %d CR." % [mini(cargo_value, CONTRACT_HAUL_TARGET), CONTRACT_HAUL_TARGET, salvage_value_in_field, _nearest_fitting_salvage_guidance(), CONTRACT_STANDARD_REWARD]
 		ContractType.CLEAN_EXTRACTION:
-			objective = "OBJETIVO: CASCO %d/%d · IMPACTOS %d/0 · CARGA %d/%d · CAMPO %d CR. · PREMIO %d CR." % [hull, _max_hull(), damage_taken_this_run, mini(cargo_value, CONTRACT_CLEAN_TARGET), CONTRACT_CLEAN_TARGET, salvage_value_in_field, CONTRACT_STANDARD_REWARD]
+			objective = "OBJETIVO: CASCO %d/%d · IMPACTOS %d/0 · CARGA %d/%d · CAMPO %d CR. · %s · PREMIO %d CR." % [hull, _max_hull(), damage_taken_this_run, mini(cargo_value, CONTRACT_CLEAN_TARGET), CONTRACT_CLEAN_TARGET, salvage_value_in_field, _nearest_fitting_salvage_guidance(), CONTRACT_STANDARD_REWARD]
 		ContractType.FAST_EXTRACTION:
-			objective = "OBJETIVO: EXTRAER ≤%s · TIEMPO %s · CARGA %d/%d · CAMPO %d CR. · PREMIO %d CR." % [_format_time(CONTRACT_FAST_TIME_TARGET), _format_time(elapsed_time), mini(cargo_value, CONTRACT_FAST_CARGO_TARGET), CONTRACT_FAST_CARGO_TARGET, salvage_value_in_field, CONTRACT_FAST_REWARD]
+			objective = "OBJETIVO: EXTRAER ≤%s · TIEMPO %s · CARGA %d/%d · CAMPO %d CR. · %s · PREMIO %d CR." % [_format_time(CONTRACT_FAST_TIME_TARGET), _format_time(elapsed_time), mini(cargo_value, CONTRACT_FAST_CARGO_TARGET), CONTRACT_FAST_CARGO_TARGET, salvage_value_in_field, _nearest_fitting_salvage_guidance(), CONTRACT_FAST_REWARD]
 	if objective.is_empty():
 		return ""
 	if _contract_is_complete():
@@ -961,20 +1006,40 @@ func _contract_pause_summary() -> String:
 		ContractType.CORAL_HAUL:
 			return "CORAL %d/%d · %s" % [mini(salvaged_by_kind[ScrapPickup.Kind.CORAL], CONTRACT_CORAL_TARGET), CONTRACT_CORAL_TARGET, _contract_target_guidance(ScrapPickup.Kind.CORAL)]
 		ContractType.HIGH_VALUE_HAUL:
-			return "CARGA %d/%d CR. · CAMPO %d CR." % [mini(cargo_value, CONTRACT_HAUL_TARGET), CONTRACT_HAUL_TARGET, salvage_value_in_field]
+			return "CARGA %d/%d CR. · CAMPO %d CR. · %s" % [mini(cargo_value, CONTRACT_HAUL_TARGET), CONTRACT_HAUL_TARGET, salvage_value_in_field, _nearest_fitting_salvage_guidance()]
 		ContractType.CLEAN_EXTRACTION:
-			return "LIMPIO · CASCO %d/%d · GOLPES %d · CARGA %d/%d · CAMPO %d" % [hull, _max_hull(), damage_taken_this_run, mini(cargo_value, CONTRACT_CLEAN_TARGET), CONTRACT_CLEAN_TARGET, salvage_value_in_field]
+			return "LIMPIO · CASCO %d/%d · GOLPES %d · CARGA %d/%d · CAMPO %d · %s" % [hull, _max_hull(), damage_taken_this_run, mini(cargo_value, CONTRACT_CLEAN_TARGET), CONTRACT_CLEAN_TARGET, salvage_value_in_field, _nearest_fitting_salvage_guidance()]
 		ContractType.FAST_EXTRACTION:
-			return "RÁPIDA %s/%s · CARGA %d/%d · CAMPO %d" % [_format_time(elapsed_time), _format_time(CONTRACT_FAST_TIME_TARGET), mini(cargo_value, CONTRACT_FAST_CARGO_TARGET), CONTRACT_FAST_CARGO_TARGET, salvage_value_in_field]
+			return "RÁPIDA %s/%s · CARGA %d/%d · CAMPO %d · %s" % [_format_time(elapsed_time), _format_time(CONTRACT_FAST_TIME_TARGET), mini(cargo_value, CONTRACT_FAST_CARGO_TARGET), CONTRACT_FAST_CARGO_TARGET, salvage_value_in_field, _nearest_fitting_salvage_guidance()]
 	return "CONTRATO ACTIVO"
 
 
 func _contract_target_guidance(kind: int) -> String:
-	var target := loot_field.nearest_pickup(kind, player.global_position)
+	var free_cargo_slots := _cargo_capacity() - cargo_slots
+	var target := loot_field.nearest_fitting_salvage(player.global_position, free_cargo_slots, kind)
 	if target == null:
-		return "OBJETIVO A BORDO"
+		if free_cargo_slots <= 0:
+			return "BODEGA SIN ESPACIO"
+		var unavailable_target := loot_field.nearest_pickup(kind, player.global_position)
+		if unavailable_target != null:
+			return "%s REQUIERE %d HUECOS" % [ScrapPickup.LABELS[kind], unavailable_target.get_cargo_size()]
+		return "SIN %s EN CAMPO" % ScrapPickup.LABELS[kind]
 	var distance := roundi(player.global_position.distance_to(target.global_position))
 	return "RUMBO %s · %d u." % [_direction_glyph(target.global_position), distance]
+
+
+func _nearest_fitting_salvage_target() -> ScrapPickup:
+	var free_cargo_slots := _cargo_capacity() - cargo_slots
+	return loot_field.nearest_fitting_salvage(player.global_position, free_cargo_slots)
+
+
+func _nearest_fitting_salvage_guidance() -> String:
+	var free_cargo_slots := _cargo_capacity() - cargo_slots
+	var nearest_target := _nearest_fitting_salvage_target()
+	if nearest_target == null:
+		return "BODEGA SIN ESPACIO" if free_cargo_slots <= 0 else "SIN PIEZA QUE QUEPA"
+	var distance := roundi(player.global_position.distance_to(nearest_target.global_position))
+	return "%s %s · %d u." % [ScrapPickup.LABELS[nearest_target.kind], _direction_glyph(nearest_target.global_position), distance]
 
 
 func _contract_start_message() -> String:
@@ -1045,9 +1110,16 @@ func _play_sfx(stream: AudioStream, pitch_scale: float = 1.0) -> void:
 
 
 func _refresh_hud() -> void:
-	var expanded_status_panel := state == GameState.BASE or state == GameState.PAUSED
-	status_panel.offset_bottom = 190.0 if expanded_status_panel else 151.0
-	status_label.offset_bottom = 180.0 if expanded_status_panel else 142.0
+	var status_panel_bottom := 151.0
+	var status_label_bottom := 142.0
+	if state == GameState.BASE:
+		status_panel_bottom = 270.0
+		status_label_bottom = 260.0
+	elif state == GameState.EXPEDITION or state == GameState.PAUSED:
+		status_panel_bottom = 238.0
+		status_label_bottom = 228.0
+	status_panel.offset_bottom = status_panel_bottom
+	status_label.offset_bottom = status_label_bottom
 	title_label.text = "CHATARRA ESPACIAL"
 	subtitle_label.add_theme_color_override("font_color", Color("b0c2ca"))
 	status_label.add_theme_color_override("font_color", Color("77d8d0"))
@@ -1070,13 +1142,22 @@ func _refresh_hud() -> void:
 	if expedition_active:
 		diversity_target = _nearest_salvage_diversity_target()
 	loot_field.set_diversity_target(diversity_target)
+	var cargo_guidance_target: ScrapPickup
+	var cargo_contract_active := (
+		contract_type == ContractType.HIGH_VALUE_HAUL
+		or (contract_type == ContractType.CLEAN_EXTRACTION and damage_taken_this_run == 0)
+		or (contract_type == ContractType.FAST_EXTRACTION and elapsed_time <= CONTRACT_FAST_TIME_TARGET)
+	)
+	if expedition_active and cargo_contract_active and not _contract_is_complete():
+		cargo_guidance_target = _nearest_fitting_salvage_target()
+	loot_field.set_cargo_guidance_target(cargo_guidance_target)
 	match state:
 		GameState.BASE:
 			var offer_count := _contract_offer_count()
 			selected_contract_offer_index = clampi(selected_contract_offer_index, 0, offer_count - 1)
 			var upcoming_contract_type := contract_deck[selected_contract_offer_index]
 			var contract_cycle_position := CONTRACTS_PER_CYCLE - contract_deck.size() + 1
-			subtitle_label.text = "BASE / SONDA %02d · SIGUIENTE: %s" % [1 + engine_level, _contract_preview(upcoming_contract_type)]
+			subtitle_label.text = "SONDA %02d · OFERTA %d/%d · %s" % [1 + engine_level, selected_contract_offer_index + 1, offer_count, _contract_preview(upcoming_contract_type)]
 			subtitle_label.add_theme_color_override("font_color", _contract_preview_color(upcoming_contract_type))
 			var fastest_display := _format_time(fastest_extraction_time) if fastest_extraction_time > 0.0 else "—"
 			var extraction_rate := 0
@@ -1084,9 +1165,12 @@ func _refresh_hud() -> void:
 				extraction_rate = roundi(float(successful_extractions) / float(total_expeditions) * 100.0)
 			status_label.text = "●  CRÉDITOS  %d\nMEJOR BOTÍN  %d\nSALIDAS %d · ÉXITO %d%% · PERDIDAS %d / %d CR.\nBONUS %d · RACHA %d · RÉCORD %d\nCICLO %d/%d · ASEGURADOS %d/%d · OFERTA %d/%d · COMPLETADOS %d\nRÉCORD RÁPIDO %s\n%s" % [credits, best_run_value, total_expeditions, extraction_rate, lost_expeditions, total_lost_cargo_value, contract_bonuses_collected, current_extraction_streak, best_extraction_streak, contract_cycle_position, CONTRACTS_PER_CYCLE, _secured_contract_count(), CONTRACTS_PER_CYCLE, selected_contract_offer_index + 1, offer_count, completed_contract_cycles, fastest_display, _best_runs_text()]
 			status_label.text += "\nPIEZAS · TURQUESA %d · ÁMBAR %d · CORAL %d" % [collected_salvage_by_kind[ScrapPickup.Kind.TURQUOISE], collected_salvage_by_kind[ScrapPickup.Kind.AMBER], collected_salvage_by_kind[ScrapPickup.Kind.CORAL]]
+			status_label.text += "\nKITS USADOS %d · IMPACTOS %d" % [total_repair_kits_used, total_impacts_taken]
+			status_label.text += "\n%s" % _contract_cycle_checklist_text()
+			status_label.text += "\nMUESTRA 3 TIPOS +12 · CICLO +35 CR."
 			var shake_status := "SÍ" if camera_shake_enabled else "NO"
 			var sound_status := "SÍ" if sound_effects_enabled else "NO"
-			controls_label.text = "[ENTER / A] INICIAR · [Q/E / ←/→] ELEGIR OFERTA\n[1 / X] BODEGA +6 · NIV %d/2 · %s   [2 / Y] MOTOR +45 · NIV %d/2 · %s\n[3 / B] BATERÍA +20 s · NIV %d/2 · %s   [4 / LB] BLINDAJE +1 · NIV %d/2 · %s\n[5 / ↑] ESCÁNER +40 u. · NIV %d/2 · %s   [6 / ↓] CONDENSADOR −0,3 s · NIV %d/2 · %s\n[F5 / R3] SACUDIDA %s · [F6 / L3] SONIDO %s\n%s" % [capacity_level, _upgrade_price(capacity_level, 25, 20), engine_level, _upgrade_price(engine_level, 35, 25), battery_level, _upgrade_price(battery_level, 30, 20), armor_level, _upgrade_price(armor_level, 40, 30), scanner_level, _upgrade_price(scanner_level, 30, 25), capacitor_level, _upgrade_price(capacitor_level, 35, 25), shake_status, sound_status, toast if toast_time > 0.0 else ""]
+			controls_label.text = "[ENTER / A] INICIAR · [Q/E / ←/→] ELEGIR OFERTA\n[1 / X] BODEGA +6 · NIV %d/2 · %s   [2 / Y] MOTOR +45 · NIV %d/2 · %s\n[3 / B] BATERÍA +20 s · NIV %d/2 · %s   [4 / LB] BLINDAJE +1 · NIV %d/2 · %s\n[5 / ↑] ESCÁNER +40 u. · NIV %d/2 · %s   [6 / ↓] CONDENSADOR −0,3 s · NIV %d/2 · %s\n[F5 / R3] SACUDIDA %s · [F6 / L3] SONIDO %s\n%s" % [capacity_level, _upgrade_price("capacity", capacity_level), engine_level, _upgrade_price("engine", engine_level), battery_level, _upgrade_price("battery", battery_level), armor_level, _upgrade_price("armor", armor_level), scanner_level, _upgrade_price("scanner", scanner_level), capacitor_level, _upgrade_price("capacitor", capacitor_level), shake_status, sound_status, toast if toast_time > 0.0 else ""]
 		GameState.EXPEDITION:
 			subtitle_label.text = _beacon_guidance()
 			var time_display := _format_time(remaining_time)
@@ -1105,12 +1189,16 @@ func _refresh_hud() -> void:
 			var projected_value := _projected_extraction_value()
 			status_label.text += "\nCOBRO %d CR. (%d CARGA + %d BONUS) · MUESTRA %d/3" % [projected_value, cargo_value, projected_value - cargo_value, _salvage_diversity_count()]
 			status_label.text += "\n%s" % _salvage_diversity_guidance()
+			status_label.text += "\n%s" % _contract_cycle_checklist_text()
 			var cargo_fill := float(cargo_slots) / float(_cargo_capacity())
 			var nearest_mine := hazard_field.nearest_mine_to(player.global_position)
 			var mine_distance := INF
 			if nearest_mine != null:
 				mine_distance = player.global_position.distance_to(nearest_mine.global_position)
-			hazard_field.set_scanner_target(nearest_mine if mine_distance <= _mine_warning_distance() else null)
+			hazard_field.set_scanner_target(
+				nearest_mine if mine_distance <= _mine_warning_distance() else null,
+				mine_distance <= MINE_CRITICAL_DISTANCE
+			)
 			var current_mine_warning_level := 0
 			if mine_distance <= MINE_CRITICAL_DISTANCE:
 				current_mine_warning_level = 2
@@ -1126,11 +1214,12 @@ func _refresh_hud() -> void:
 				contract_type == ContractType.FAST_EXTRACTION
 				and elapsed_time >= CONTRACT_FAST_TIME_TARGET - CONTRACT_FAST_WARNING_LEAD
 			)
-			if remaining_time <= 20.0 or hull <= 1 or cargo_fill >= 1.0 or mine_distance <= MINE_CRITICAL_DISTANCE or fast_contract_urgent:
+			var clean_contract_failed := contract_type == ContractType.CLEAN_EXTRACTION and damage_taken_this_run > 0
+			if remaining_time <= 20.0 or hull <= 1 or cargo_fill >= 1.0 or mine_distance <= MINE_CRITICAL_DISTANCE or fast_contract_urgent or clean_contract_failed:
 				status_label.add_theme_color_override("font_color", Color("f08268"))
 			elif hull_fill <= 0.5 or cargo_fill >= 0.75 or mine_distance <= _mine_warning_distance():
 				status_label.add_theme_color_override("font_color", Color("f2bb5d"))
-			var boost_status := "LISTO" if player.boost_cooldown_remaining <= 0.0 else "%0.1f s" % player.boost_cooldown_remaining
+			var boost_status := "LISTO" if player.boost_cooldown_remaining <= 0.0 else "%0.1f s" % maxf(0.1, player.boost_cooldown_remaining)
 			var expedition_hint := "MINAS Y DRON DAÑAN EL CASCO"
 			if remaining_pickups == 0:
 				expedition_hint = "CAMPO AGOTADO · NO QUEDAN RECOGIBLES"
@@ -1159,11 +1248,13 @@ func _refresh_hud() -> void:
 				contract_type == ContractType.FAST_EXTRACTION
 				and elapsed_time >= CONTRACT_FAST_TIME_TARGET - CONTRACT_FAST_WARNING_LEAD
 			)
-			if remaining_time <= 20.0 or hull <= 1 or paused_mine_distance <= MINE_CRITICAL_DISTANCE or paused_fast_contract_urgent:
+			var paused_clean_contract_failed := contract_type == ContractType.CLEAN_EXTRACTION and damage_taken_this_run > 0
+			if remaining_time <= 20.0 or hull <= 1 or paused_mine_distance <= MINE_CRITICAL_DISTANCE or paused_fast_contract_urgent or paused_clean_contract_failed:
 				status_label.add_theme_color_override("font_color", Color("f08268"))
 			elif paused_hull_fill <= 0.5 or paused_cargo_fill >= 0.75 or paused_mine_distance <= _mine_warning_distance():
 				status_label.add_theme_color_override("font_color", Color("f2bb5d"))
 			status_label.text = "⏸  %s · RIESGO %d CR.\n%s  ·  CASCO  %d/%d\n%s\n%s\n%s\n%s" % [_format_time(remaining_time), cargo_value, _cargo_status_text(), hull, _max_hull(), paused_pickup_status, _contract_pause_summary(), paused_payout_summary, paused_mine_summary]
+			status_label.text += "\n%s" % _contract_cycle_checklist_text()
 			var shake_status := "ACTIVA" if camera_shake_enabled else "DESACTIVADA"
 			var sound_status := "ACTIVOS" if sound_effects_enabled else "SILENCIADOS"
 			pause_label.text = "PAUSA\nESC / ENTER / START / A PARA REANUDAR\nF5 / R3: SACUDIDA %s\nF6 / L3: SONIDOS %s\n%s" % [shake_status, sound_status, ScrapPickup.diversity_checklist(salvaged_by_kind)]
@@ -1215,10 +1306,40 @@ func _toggle_sound_effects() -> void:
 	_refresh_hud()
 
 
-func _upgrade_price(level: int, first_cost: int, cost_step: int) -> String:
+func _upgrade_cost(upgrade: String, level: int) -> int:
+	match upgrade:
+		"capacity": return 25 + level * 20
+		"engine": return 35 + level * 25
+		"battery": return 30 + level * 20
+		"armor": return 40 + level * 30
+		"scanner": return 30 + level * 25
+		"capacitor": return 35 + level * 25
+	return 0
+
+
+func _upgrade_price(upgrade: String, level: int) -> String:
 	if level >= 2:
 		return "MAX"
-	return "%d cr." % (first_cost + level * cost_step)
+	return "%d cr." % _upgrade_cost(upgrade, level)
+
+
+func _upgrade_confirmation(upgrade: String) -> String:
+	match upgrade:
+		"capacity":
+			return "BODEGA +6 · TOTAL %d HUECOS" % _cargo_capacity()
+		"engine":
+			return "MOTOR +45 · VELOCIDAD %d" % roundi(player.max_speed)
+		"battery":
+			return "BATERÍA +20 S · EXPEDICIÓN %d S" % int(BASE_RUN_TIME + battery_level * 20.0)
+		"armor":
+			return "BLINDAJE +1 · CASCO %d PUNTOS" % _max_hull()
+		"scanner":
+			return "ESCÁNER +40 U. · AVISO %d U." % roundi(_mine_warning_distance())
+		"capacitor":
+			var cooldown_text := "%.1f" % player.boost_cooldown
+			cooldown_text = cooldown_text.replace(".", ",")
+			return "CONDENSADOR · RECARGA %s S" % cooldown_text
+	return "MEJORA INSTALADA"
 
 
 func _beacon_guidance() -> String:
@@ -1231,7 +1352,7 @@ func _beacon_guidance() -> String:
 		zone_label = "INTERMEDIA · BOTÍN MIXTO"
 	if distance <= nearest_beacon.interaction_radius:
 		if cargo_value > 0:
-			return "BALIZA ALCANZADA · COBRO %d CR. · PULSA E PARA EXTRAER" % _projected_extraction_value()
+			return "BALIZA ALCANZADA · COBRO %d CR. · PULSA E / A PARA EXTRAER" % _projected_extraction_value()
 		return "BALIZA AQUÍ · RECOGE CHATARRA ANTES DE EXTRAER"
 	var direction := _direction_glyph(nearest_beacon.global_position)
 	var approach_distance := _distance_to_beacon_range(nearest_beacon)
@@ -1311,7 +1432,9 @@ func _load_progress() -> void:
 	current_extraction_streak = clampi(int(data.get("current_extraction_streak", 0)), 0, successful_extractions)
 	best_extraction_streak = maxi(current_extraction_streak, maxi(0, int(data.get("best_extraction_streak", 0))))
 	total_lost_cargo_value = maxi(0, int(data.get("total_lost_cargo_value", 0)))
+	total_impacts_taken = maxi(0, int(data.get("total_impacts_taken", 0)))
 	fastest_extraction_time = maxf(0.0, float(data.get("fastest_extraction_time", 0.0)))
+	total_repair_kits_used = maxi(0, int(data.get("total_repair_kits_used", 0)))
 	collected_salvage_by_kind = [0, 0, 0]
 	var saved_collected_salvage: Variant = data.get("collected_salvage_by_kind", [])
 	if saved_collected_salvage is Array:
@@ -1368,6 +1491,7 @@ func _save_progress() -> bool:
 		"scanner_level": scanner_level,
 		"capacitor_level": capacitor_level,
 		"collected_salvage_by_kind": collected_salvage_by_kind,
+		"total_repair_kits_used": total_repair_kits_used,
 		"last_contract_type": last_contract_type,
 		"contract_deck": contract_deck,
 		"selected_contract_offer_index": selected_contract_offer_index,
@@ -1376,6 +1500,7 @@ func _save_progress() -> bool:
 		"total_expeditions": total_expeditions,
 		"successful_extractions": successful_extractions,
 		"lost_expeditions": lost_expeditions,
+		"total_impacts_taken": total_impacts_taken,
 		"contract_bonuses_collected": contract_bonuses_collected,
 		"completed_contract_cycles": completed_contract_cycles,
 		"current_extraction_streak": current_extraction_streak,
@@ -1451,7 +1576,7 @@ func _is_progress_data_valid(data: Variant) -> bool:
 		var value: Variant = data[field]
 		if not value is int and not value is float:
 			return false
-	var optional_numeric_fields: Array[String] = ["total_lost_cargo_value", "fastest_extraction_time", "scanner_level", "capacitor_level", "last_contract_type", "selected_contract_offer_index", "contract_bonuses_collected", "completed_contract_cycles", "current_extraction_streak", "best_extraction_streak"]
+	var optional_numeric_fields: Array[String] = ["total_lost_cargo_value", "total_impacts_taken", "fastest_extraction_time", "total_repair_kits_used", "scanner_level", "capacitor_level", "last_contract_type", "selected_contract_offer_index", "contract_bonuses_collected", "completed_contract_cycles", "current_extraction_streak", "best_extraction_streak"]
 	for field in optional_numeric_fields:
 		if not data.has(field):
 			continue

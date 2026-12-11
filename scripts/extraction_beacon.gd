@@ -2,6 +2,8 @@ class_name ExtractionBeacon
 extends Area2D
 
 ## Extraction point with its own interaction range and visual marker.
+signal player_entered_range
+
 @export var interaction_radius := 68.0
 
 const EXTRACTION_PULSE_DURATION := 0.8
@@ -27,7 +29,10 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_phase += delta
 	_extraction_pulse_remaining = maxf(0.0, _extraction_pulse_remaining - delta)
+	var was_in_range := player_in_range
 	player_in_range = is_instance_valid(_nearby_player) and global_position.distance_to(_nearby_player.global_position) <= interaction_radius
+	if player_in_range and not was_in_range:
+		player_entered_range.emit(self)
 	queue_redraw()
 
 

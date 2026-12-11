@@ -3,6 +3,31 @@ extends Node2D
 const FIELD_RECT := Rect2(48.0, 48.0, 1184.0, 624.0)
 const GRID_STEP := 64.0
 
+var _stars: Array[Vector2] = []
+var _star_radii: Array[float] = []
+var _star_brightness: Array[float] = []
+var _star_phase_offsets: Array[float] = []
+var _animation_phase := 0.0
+
+
+func _ready() -> void:
+	var random := RandomNumberGenerator.new()
+	random.seed = 23017
+	for index in 110:
+		_stars.append(Vector2(
+			random.randf_range(FIELD_RECT.position.x, FIELD_RECT.end.x),
+			random.randf_range(FIELD_RECT.position.y, FIELD_RECT.end.y)
+		))
+		_star_radii.append(random.randf_range(0.7, 1.8))
+		_star_brightness.append(random.randf_range(0.18, 0.58))
+		_star_phase_offsets.append(random.randf_range(0.0, TAU))
+	queue_redraw()
+
+
+func _process(delta: float) -> void:
+	_animation_phase += delta
+	queue_redraw()
+
 
 func _draw() -> void:
 	_draw_grid()
@@ -26,16 +51,10 @@ func _draw_grid() -> void:
 
 
 func _draw_stars() -> void:
-	var random := RandomNumberGenerator.new()
-	random.seed = 23017
-	for index in 110:
-		var point := Vector2(
-			random.randf_range(FIELD_RECT.position.x, FIELD_RECT.end.x),
-			random.randf_range(FIELD_RECT.position.y, FIELD_RECT.end.y)
-		)
-		var radius := random.randf_range(0.7, 1.8)
-		var alpha := random.randf_range(0.18, 0.58)
-		draw_circle(point, radius, Color(0.61, 0.79, 0.86, alpha))
+	for index in _stars.size():
+		var twinkle := (sin(_animation_phase * 2.0 + _star_phase_offsets[index]) + 1.0) * 0.5
+		var alpha := _star_brightness[index] * (0.65 + twinkle * 0.55)
+		draw_circle(_stars[index], _star_radii[index], Color(0.61, 0.79, 0.86, alpha))
 
 
 func _draw_corner_marks() -> void:

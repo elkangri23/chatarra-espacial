@@ -77,6 +77,8 @@ func nearest_mine_to(position_to_check: Vector2) -> MineHazard:
 	var nearest: MineHazard = null
 	var nearest_distance := INF
 	for mine in _mines:
+		if not mine.is_armed():
+			continue
 		var distance := position_to_check.distance_to(mine.global_position)
 		if distance < nearest_distance:
 			nearest = mine
@@ -84,12 +86,12 @@ func nearest_mine_to(position_to_check: Vector2) -> MineHazard:
 	return nearest
 
 
-func set_scanner_target(target: MineHazard) -> void:
+func set_scanner_target(target: MineHazard, critical: bool = false) -> void:
 	if is_instance_valid(_scanner_target) and _scanner_target != target:
 		_scanner_target.set_scanner_detected(false)
 	_scanner_target = target
 	if is_instance_valid(_scanner_target):
-		_scanner_target.set_scanner_detected(true)
+		_scanner_target.set_scanner_detected(true, critical)
 
 
 func mine_positions() -> Array[Vector2]:

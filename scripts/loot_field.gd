@@ -20,6 +20,7 @@ const REPAIR_KIT_DEEP_CHANCE := 0.10
 var _active_pickups: Array[ScrapPickup] = []
 var _repair_target: ScrapPickup
 var _diversity_target: ScrapPickup
+var _cargo_guidance_target: ScrapPickup
 
 
 func populate(beacons: Array[ExtractionBeacon], capacity_level: int, mine_positions: Array[Vector2], required_amber_count: int = 0, required_salvage_value: int = 0, prefer_deep_salvage: bool = false, required_coral_count: int = 0) -> void:
@@ -144,6 +145,7 @@ func _ensure_minimum_salvage_value(target_value: int, beacons: Array[ExtractionB
 func clear_field() -> void:
 	set_repair_target(null)
 	set_diversity_target(null)
+	set_cargo_guidance_target(null)
 	for pickup in _active_pickups:
 		if is_instance_valid(pickup):
 			pickup.queue_free()
@@ -155,6 +157,8 @@ func consume_pickup(pickup: ScrapPickup) -> void:
 		set_repair_target(null)
 	if _diversity_target == pickup:
 		set_diversity_target(null)
+	if _cargo_guidance_target == pickup:
+		set_cargo_guidance_target(null)
 	_active_pickups.erase(pickup)
 
 
@@ -172,6 +176,14 @@ func set_diversity_target(target: ScrapPickup) -> void:
 	_diversity_target = target
 	if is_instance_valid(_diversity_target):
 		_diversity_target.set_diversity_target(true)
+
+
+func set_cargo_guidance_target(target: ScrapPickup) -> void:
+	if is_instance_valid(_cargo_guidance_target) and _cargo_guidance_target != target:
+		_cargo_guidance_target.set_cargo_guidance_target(false)
+	_cargo_guidance_target = target
+	if is_instance_valid(_cargo_guidance_target):
+		_cargo_guidance_target.set_cargo_guidance_target(true)
 
 
 func clear_contract_targets() -> void:
@@ -210,6 +222,25 @@ func nearest_pickup(kind: int, from_position: Vector2) -> ScrapPickup:
 	var nearest_distance := INF
 	for pickup in _active_pickups:
 		if not is_instance_valid(pickup) or pickup.is_queued_for_deletion() or pickup.kind != kind:
+			continue
+		var distance := from_position.distance_squared_to(pickup.global_position)
+		if distance < nearest_distance:
+			nearest = pickup
+			nearest_distance = distance
+	return nearest
+
+
+func nearest_fitting_salvage(from_position: Vector2, free_cargo_slots: int, required_kind: int = -1) -> ScrapPickup:
+	if free_cargo_slots <= 0:
+		return null
+	var nearest: ScrapPickup
+	var nearest_distance := INF
+	for pickup in _active_pickups:
+		if not is_instance_valid(pickup) or pickup.is_queued_for_deletion():
+			continue
+		if pickup.kind >= ScrapPickup.Kind.REPAIR or pickup.get_cargo_size() > free_cargo_slots:
+			continue
+		if required_kind >= 0 and pickup.kind != required_kind:
 			continue
 		var distance := from_position.distance_squared_to(pickup.global_position)
 		if distance < nearest_distance:

@@ -16,6 +16,7 @@ const SYMBOLS := ["●", "◆", "▲"]
 var is_contract_target := false
 var is_repair_target := false
 var is_diversity_target := false
+var is_cargo_guidance_target := false
 var _phase := 0.0
 var _nearby_player: SalvageProbe
 
@@ -68,6 +69,13 @@ func set_diversity_target(targeted: bool) -> void:
 	if is_diversity_target == targeted:
 		return
 	is_diversity_target = targeted
+	queue_redraw()
+
+
+func set_cargo_guidance_target(targeted: bool) -> void:
+	if is_cargo_guidance_target == targeted:
+		return
+	is_cargo_guidance_target = targeted
 	queue_redraw()
 
 
@@ -153,7 +161,7 @@ func _draw() -> void:
 		var repair_sparkle_position := repair_sparkle_direction * (radius + 5.0)
 		var repair_sparkle_alpha := 0.5 + (sin(_phase * 4.0) + 1.0) * 0.2
 		draw_circle(repair_sparkle_position, 1.8, Color(0.94, 1.0, 0.72, repair_sparkle_alpha))
-	if is_contract_target:
+	if is_contract_target or is_cargo_guidance_target:
 		var target_pulse := (sin(_phase * 5.0) + 1.0) * 0.5
 		var target_radius := radius + 9.0 + target_pulse * 2.0
 		var target_color := Color(1.0, 0.94, 0.72, 0.55 + target_pulse * 0.35)

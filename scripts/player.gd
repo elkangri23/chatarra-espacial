@@ -2,6 +2,7 @@ class_name SalvageProbe
 extends CharacterBody2D
 
 signal boost_started
+signal boost_ready
 
 ## Lightweight top-down movement for the first prototype milestone.
 @export var max_speed := 270.0
@@ -57,6 +58,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var direction := _read_move_input()
+	var boost_cooldown_was_active := boost_cooldown_remaining > 0.0
 	boost_cooldown_remaining = maxf(0.0, boost_cooldown_remaining - delta)
 	var boost_pressed := _read_boost_input()
 	if boost_pressed and not _boost_was_pressed and boost_cooldown_remaining <= 0.0:
@@ -69,6 +71,8 @@ func _physics_process(delta: float) -> void:
 		if sound_enabled:
 			boost_sfx.play()
 		boost_started.emit()
+	if boost_cooldown_was_active and boost_cooldown_remaining <= 0.0:
+		boost_ready.emit()
 	_boost_was_pressed = boost_pressed
 	_thrusting = direction.length_squared() > 0.0
 
@@ -85,8 +89,17 @@ func _physics_process(delta: float) -> void:
 	if velocity.length_squared() > 16.0:
 		rotation = velocity.angle() + PI / 2.0
 
-	engine_glow.visible = _thrusting or _boost_remaining > 0.0
+	var boost_ready_now := boost_cooldown_remaining <= 0.0 and _boost_remaining <= 0.0
+	engine_glow.visible = _thrusting or _boost_remaining > 0.0 or boost_ready_now or boost_cooldown_remaining > 0.0
+	var cooldown_progress := 1.0 - clampf(boost_cooldown_remaining / maxf(boost_cooldown, 0.001), 0.0, 1.0)
 	engine_glow.scale = Vector2(1.0, 1.8 if _boost_remaining > 0.0 else 1.0)
+	if _boost_remaining > 0.0:
+		engine_glow.color = Color("fff0a5")
+	elif boost_ready_now:
+		engine_glow.color = Color(0.47, 0.85, 0.82, 0.3 if not _thrusting else 0.9)
+	else:
+		var glow_alpha := lerpf(0.08, 0.35, cooldown_progress) if not _thrusting else lerpf(0.45, 0.9, cooldown_progress)
+		engine_glow.color = Color(0.96, 0.64, 0.37, glow_alpha)
 
 
 func _read_move_input() -> Vector2:

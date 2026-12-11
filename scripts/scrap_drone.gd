@@ -131,10 +131,17 @@ func _draw() -> void:
 	if _mode == Mode.WINDUP:
 		var target_marker := to_local(_target_position)
 		var cue_color := Color("fff0a5") if _attack_type == AttackType.DIRECT else Color("f08268")
-		draw_line(Vector2.ZERO, target_marker, Color(cue_color.r, cue_color.g, cue_color.b, 0.55), 2.0)
-		draw_arc(target_marker, 8.0, 0.0, TAU, 20, cue_color, 2.0)
-		if _attack_type == AttackType.INTERCEPT:
-			draw_arc(target_marker, 13.0, 0.0, TAU, 20, Color(cue_color.r, cue_color.g, cue_color.b, 0.55), 1.0)
+		var windup_progress := 1.0 - clampf(_mode_time / WINDUP_DURATION, 0.0, 1.0)
+		var marker_pulse := (sin(_phase * 14.0) + 1.0) * 0.5
+		draw_line(Vector2.ZERO, target_marker, Color(cue_color.r, cue_color.g, cue_color.b, 0.45 + windup_progress * 0.3), 2.0)
+		draw_circle(target_marker, 30.0, Color(cue_color.r, cue_color.g, cue_color.b, 0.08 + marker_pulse * 0.04))
+		draw_arc(target_marker, 30.0, 0.0, TAU, 48, Color(cue_color.r, cue_color.g, cue_color.b, 0.65 + marker_pulse * 0.3), 2.0)
+		var countdown_radius := lerpf(48.0, 35.0, windup_progress)
+		draw_arc(target_marker, countdown_radius, 0.0, TAU, 48, Color(cue_color.r, cue_color.g, cue_color.b, 0.4 + windup_progress * 0.5), 1.5)
+		var tick_offset := PI * 0.25 if _attack_type == AttackType.INTERCEPT else 0.0
+		for tick_index in 4:
+			var tick_direction := Vector2.from_angle(tick_offset + float(tick_index) * PI * 0.5)
+			draw_line(target_marker + tick_direction * 24.0, target_marker + tick_direction * 34.0, cue_color, 2.0)
 		draw_arc(Vector2.ZERO, 27.0 + sin(_phase * 18.0) * 4.0, 0.0, TAU, 28, Color("f08268"), 2.5)
 	elif _mode == Mode.DASH:
 		draw_line(Vector2.ZERO, Vector2.DOWN * 48.0, Color(0.96, 0.52, 0.25, 0.8), 4.0)
@@ -148,6 +155,16 @@ func _draw() -> void:
 	if _mode == Mode.WINDUP:
 		drone_color = Color("fff0a5")
 	elif _mode == Mode.RECOVER:
-		drone_color = Color("9a6d68")
+		drone_color = Color("77d8d0")
 	draw_colored_polygon(points, drone_color)
-	draw_arc(Vector2.ZERO, 20.0 + sin(_phase * 5.0) * 3.0, 0.0, TAU, 28, Color(0.94, 0.42, 0.3, 0.65), 1.5)
+	var drone_halo_color := Color(0.94, 0.42, 0.3, 0.65)
+	if _mode == Mode.WINDUP:
+		drone_halo_color = Color(1.0, 0.94, 0.65, 0.75)
+	elif _mode == Mode.RECOVER:
+		drone_halo_color = Color(0.47, 0.85, 0.82, 0.75)
+	var halo_radius := 20.0 + sin(_phase * 5.0) * 3.0
+	draw_arc(Vector2.ZERO, halo_radius, 0.0, TAU, 28, drone_halo_color, 1.5)
+	if _mode == Mode.RECOVER:
+		var recovery_pulse := (sin(_phase * 7.0) + 1.0) * 0.5
+		var recovery_color := Color(0.47, 0.85, 0.82, 0.3 + recovery_pulse * 0.4)
+		draw_arc(Vector2.ZERO, 31.0 + recovery_pulse * 4.0, 0.0, TAU, 32, recovery_color, 1.5)
