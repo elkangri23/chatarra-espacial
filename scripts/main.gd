@@ -27,6 +27,11 @@ const MINE_CRITICAL_DISTANCE := 150.0
 const IMPACT_SHAKE_DURATION := 0.22
 const IMPACT_INDICATOR_DURATION := 0.65
 const BOOST_EVASION_DURATION := 0.28
+const TOAST_PRIORITY_INFO := 0
+const TOAST_PRIORITY_BRIEFING := 1
+const TOAST_PRIORITY_CONTRACT := 2
+const TOAST_PRIORITY_ALERT := 3
+const TOAST_PRIORITY_CRITICAL := 4
 
 @onready var player: SalvageProbe = $Player
 @onready var player_camera: Camera2D = $Player/Camera2D
@@ -84,6 +89,7 @@ var camera_shake_enabled := true
 var sound_effects_enabled := true
 var toast := ""
 var toast_time := 0.0
+var toast_priority := TOAST_PRIORITY_INFO
 var result_message := ""
 var particles: Array[Dictionary] = []
 var visual_random := RandomNumberGenerator.new()
@@ -133,33 +139,33 @@ func _process(delta: float) -> void:
 		var contract_complete_now := _contract_is_complete()
 		if contract_complete_now and not contract_completion_notified:
 			contract_completion_notified = true
-			_set_toast("CONTRATO CUMPLIDO · +%d CR. AL EXTRAER" % _contract_reward())
+			_set_toast("CONTRATO CUMPLIDO · +%d CR. AL EXTRAER" % _contract_reward(), TOAST_PRIORITY_CONTRACT)
 			_play_sfx(SFX_COLLECT, 1.45)
 		elif not contract_complete_now and contract_completion_notified:
 			contract_completion_notified = false
 			if contract_type == ContractType.CLEAN_EXTRACTION:
-				_set_toast("CONTRATO LIMPIO EN RIESGO · CASCO DAÑADO")
+				_set_toast("CONTRATO LIMPIO EN RIESGO · CASCO DAÑADO", TOAST_PRIORITY_CONTRACT)
 		if contract_type == ContractType.FAST_EXTRACTION and elapsed_time > CONTRACT_FAST_TIME_TARGET and not fast_contract_failure_notified:
 			fast_contract_failure_notified = true
-			_set_toast("CONTRATO RÁPIDO FALLIDO · PLAZO SUPERADO")
+			_set_toast("CONTRATO RÁPIDO FALLIDO · PLAZO SUPERADO", TOAST_PRIORITY_ALERT)
 			_play_sfx(SFX_WARNING)
 		if contract_type == ContractType.FAST_EXTRACTION and not fast_contract_warning_sent and elapsed_time >= CONTRACT_FAST_TIME_TARGET - CONTRACT_FAST_WARNING_LEAD:
 			fast_contract_warning_sent = true
-			_set_toast("CONTRATO RÁPIDO · QUEDAN 10 S PARA EXTRAER")
+			_set_toast("CONTRATO RÁPIDO · QUEDAN 10 S PARA EXTRAER", TOAST_PRIORITY_ALERT)
 			_play_sfx(SFX_WARNING)
 		if remaining_time <= 20.0 and not low_time_warning_sent:
 			low_time_warning_sent = true
-			_set_toast("TIEMPO CRÍTICO · QUEDAN 20 SEGUNDOS")
+			_set_toast("TIEMPO CRÍTICO · QUEDAN 20 SEGUNDOS", TOAST_PRIORITY_CRITICAL)
 			_play_sfx(SFX_WARNING)
 
 		if elapsed_time >= 28.0 and not drone_warning_sent:
 			drone_warning_sent = true
-			_set_toast("RADAR · SEÑAL HOSTIL DETECTADA")
+			_set_toast("RADAR · SEÑAL HOSTIL DETECTADA", TOAST_PRIORITY_ALERT)
 			_play_sfx(SFX_WARNING)
 		if elapsed_time >= 36.0 and not drone_active:
 			drone_active = true
 			drone.activate(player)
-			_set_toast("ALERTA · DRON DE CHATARRA ENTRANTE")
+			_set_toast("ALERTA · DRON DE CHATARRA ENTRANTE", TOAST_PRIORITY_ALERT)
 			_play_sfx(SFX_WARNING)
 		if state != GameState.EXPEDITION:
 			return
@@ -168,6 +174,7 @@ func _process(delta: float) -> void:
 		_update_camera_shake(delta)
 	if toast_time <= 0.0:
 		toast = ""
+		toast_priority = TOAST_PRIORITY_INFO
 	if state == GameState.EXPEDITION or previous_toast_time != toast_time:
 		_refresh_hud()
 	if state == GameState.EXPEDITION:
@@ -296,7 +303,9 @@ func _start_expedition() -> void:
 		required_salvage_value = CONTRACT_FAST_CARGO_TARGET
 	var prefer_deep_salvage := contract_type == ContractType.HIGH_VALUE_HAUL
 	loot_field.populate(beacons, capacity_level, hazard_field.mine_positions(), required_amber_count, required_salvage_value, prefer_deep_salvage)
-	_set_toast(_contract_start_message())
+	var departure_side := "IZQUIERDA" if departure_beacon_index == 0 else "DERECHA"
+	_refresh_hud()
+	_set_toast("SALIDA · BALIZA %s · %s" % [departure_side, _contract_start_message()], TOAST_PRIORITY_BRIEFING, true)
 	_refresh_hud()
 	queue_redraw()
 
@@ -312,7 +321,7 @@ func _on_pickup_collected(pickup: ScrapPickup) -> void:
 		loot_field.consume_pickup(pickup)
 		hull = mini(hull + 1, _max_hull())
 		repair_kits_used += 1
-		_set_toast("REPARACIÓN · CASCO +1")
+		_set_toast("REPARACIÓN · CASCO +1", TOAST_PRIORITY_ALERT)
 		_spawn_burst(pickup.global_position, pickup.get_salvage_color(), 12)
 		_play_sfx(SFX_COLLECT)
 		pickup.queue_free()
@@ -337,7 +346,7 @@ func _on_pickup_collected(pickup: ScrapPickup) -> void:
 		_set_toast("BODEGA LLENA · VUELVE A UNA BALIZA")
 	elif not cargo_warning_sent and cargo_slots * 4 >= _cargo_capacity() * 3:
 		cargo_warning_sent = true
-		_set_toast("BODEGA AL 75% · VALORA VOLVER A EXTRAER")
+		_set_toast("BODEGA AL 75% · VALORA VOLVER A EXTRAER", TOAST_PRIORITY_CONTRACT)
 		_play_sfx(SFX_WARNING)
 	else:
 		_set_toast("CHATARRA RECUPERADA  +%d CRÉDITOS" % pickup.get_credit_value())
@@ -368,9 +377,11 @@ func _damage_player(direction: Vector2, source: String) -> void:
 	damage_indicator_remaining = IMPACT_INDICATOR_DURATION
 	player.velocity += direction.normalized() * 260.0
 	var impact_message := "IMPACTO DE %s · CASCO %d/%d" % [source, hull, _max_hull()]
+	var impact_priority := TOAST_PRIORITY_ALERT
 	if contract_type == ContractType.CLEAN_EXTRACTION and damage_taken_this_run == 1:
 		impact_message += " · CONTRATO LIMPIO FALLIDO"
-	_set_toast(impact_message)
+		impact_priority = TOAST_PRIORITY_CRITICAL
+	_set_toast(impact_message, impact_priority)
 	_start_camera_shake(6.5)
 	_spawn_burst(player.global_position, Color("f08268"), 14)
 	_play_sfx(SFX_IMPACT)
@@ -384,7 +395,8 @@ func _on_drone_windup_started(intercepting: bool) -> void:
 	if state != GameState.EXPEDITION:
 		return
 	var warning := "DRON TE ANTICIPA · CAMBIA DE RUMBO" if intercepting else "DRON FIJA TU POSICIÓN · ESQUIVA"
-	_set_toast(warning)
+	var warning_priority := TOAST_PRIORITY_CRITICAL if intercepting else TOAST_PRIORITY_ALERT
+	_set_toast(warning, warning_priority)
 	_play_sfx(SFX_WARNING)
 
 
@@ -437,6 +449,9 @@ func _try_extract() -> void:
 
 func _finish_expedition(success: bool, message: String) -> void:
 	state = GameState.RESULTS
+	toast = ""
+	toast_time = 0.0
+	toast_priority = TOAST_PRIORITY_INFO
 	player.controls_enabled = false
 	player.modulate = Color.WHITE
 	player_camera.offset = Vector2.ZERO
@@ -516,7 +531,7 @@ func _buy_upgrade(upgrade: String) -> void:
 			credits += cost
 			_adjust_upgrade_level(upgrade, -1)
 			_apply_upgrades()
-			_set_toast("MEJORA CANCELADA · ERROR AL GUARDAR")
+			_set_toast("MEJORA CANCELADA · ERROR AL GUARDAR", TOAST_PRIORITY_CRITICAL)
 	_refresh_hud()
 
 
@@ -662,16 +677,19 @@ func _contract_pause_summary() -> String:
 
 
 func _contract_start_message() -> String:
+	var objective := ""
 	match contract_type:
 		ContractType.AMBER_HAUL:
-			return "NUEVO CONTRATO · RECUPERA %d PIEZAS ÁMBAR" % CONTRACT_AMBER_TARGET
+			objective = "RECUPERA %d PIEZAS ÁMBAR" % CONTRACT_AMBER_TARGET
 		ContractType.HIGH_VALUE_HAUL:
-			return "NUEVO CONTRATO · ASEGURA %d CR. DE CARGA" % CONTRACT_HAUL_TARGET
+			objective = "ASEGURA %d CR. DE CARGA" % CONTRACT_HAUL_TARGET
 		ContractType.CLEAN_EXTRACTION:
-			return "NUEVO CONTRATO · EXTRAE CON CASCO INTACTO Y %d CR." % CONTRACT_CLEAN_TARGET
+			objective = "EXTRAE INTACTO Y CON %d CR." % CONTRACT_CLEAN_TARGET
 		ContractType.FAST_EXTRACTION:
-			return "NUEVO CONTRATO · EXTRAER EN ≤%s CON %d CR." % [_format_time(CONTRACT_FAST_TIME_TARGET), CONTRACT_FAST_CARGO_TARGET]
-	return "NUEVO CONTRATO"
+			objective = "EXTRAE EN ≤%s CON %d CR." % [_format_time(CONTRACT_FAST_TIME_TARGET), CONTRACT_FAST_CARGO_TARGET]
+	if objective.is_empty():
+		return "NUEVO CONTRATO"
+	return "NUEVO CONTRATO · %s · PREMIO %d CR." % [objective, _contract_reward()]
 
 
 func _apply_upgrades() -> void:
@@ -679,9 +697,12 @@ func _apply_upgrades() -> void:
 	player.acceleration = 720.0 + engine_level * 110.0
 
 
-func _set_toast(message: String) -> void:
+func _set_toast(message: String, priority: int = TOAST_PRIORITY_INFO, force: bool = false) -> void:
+	if not force and toast_time > 0.0 and priority < toast_priority:
+		return
 	toast = message
 	toast_time = 2.4
+	toast_priority = priority
 
 
 func _spawn_burst(origin: Vector2, color: Color, count: int) -> void:
@@ -798,7 +819,16 @@ func _refresh_hud() -> void:
 				paused_pickup_status += " · CAMPO AGOTADO"
 			var paused_contract_bonus := _contract_reward() if _contract_is_complete() else 0
 			var paused_payout_summary := "COBRO %d CR. · CARGA %d + BONUS %d" % [cargo_value + paused_contract_bonus, cargo_value, paused_contract_bonus]
-			status_label.text = "⏸  %s · RIESGO %d CR.\n%s  ·  CASCO  %d/%d\n%s\n%s\n%s" % [_format_time(remaining_time), cargo_value, _cargo_status_text(), hull, _max_hull(), paused_pickup_status, _contract_pause_summary(), paused_payout_summary]
+			var paused_nearest_mine := hazard_field.nearest_mine_to(player.global_position)
+			var paused_mine_summary := "MINA MÁS CERCANA · —"
+			if paused_nearest_mine != null:
+				var paused_mine_distance := player.global_position.distance_to(paused_nearest_mine.global_position)
+				paused_mine_summary = "MINA MÁS CERCANA · %d u. %s" % [roundi(paused_mine_distance), _direction_glyph(paused_nearest_mine.global_position)]
+				if paused_mine_distance <= MINE_CRITICAL_DISTANCE:
+					status_label.add_theme_color_override("font_color", Color("f08268"))
+				elif paused_mine_distance <= MINE_WARNING_DISTANCE:
+					status_label.add_theme_color_override("font_color", Color("f2bb5d"))
+			status_label.text = "⏸  %s · RIESGO %d CR.\n%s  ·  CASCO  %d/%d\n%s\n%s\n%s\n%s" % [_format_time(remaining_time), cargo_value, _cargo_status_text(), hull, _max_hull(), paused_pickup_status, _contract_pause_summary(), paused_payout_summary, paused_mine_summary]
 			var shake_status := "ACTIVA" if camera_shake_enabled else "DESACTIVADA"
 			var sound_status := "ACTIVOS" if sound_effects_enabled else "SILENCIADOS"
 			pause_label.text = "PAUSA\nESC / ENTER / START / A PARA REANUDAR\nF5 / R3: SACUDIDA %s\nF6 / L3: SONIDOS %s" % [shake_status, sound_status]
@@ -816,7 +846,8 @@ func _update_mine_warning(mine: MineHazard, current_level: int) -> void:
 	var mine_id := mine.get_instance_id()
 	var previous_level := int(mine_warning_levels.get(mine_id, 0))
 	if current_level > previous_level:
-		_set_toast("ALERTA · MINA INMEDIATA" if current_level == 2 else "RADAR · MINA CERCANA")
+		var warning_priority := TOAST_PRIORITY_CRITICAL if current_level == 2 else TOAST_PRIORITY_ALERT
+		_set_toast("ALERTA · MINA INMEDIATA" if current_level == 2 else "RADAR · MINA CERCANA", warning_priority)
 		_play_sfx(SFX_WARNING)
 		mine_warning_levels[mine_id] = current_level
 
@@ -826,7 +857,7 @@ func _toggle_camera_shake() -> void:
 	camera_shake_enabled = not camera_shake_enabled
 	if not _save_progress():
 		camera_shake_enabled = previous_value
-		_set_toast("NO SE PUDO GUARDAR EL AJUSTE")
+		_set_toast("NO SE PUDO GUARDAR EL AJUSTE", TOAST_PRIORITY_CRITICAL)
 	else:
 		_set_toast("SACUDIDA DE CÁMARA %s" % ("ACTIVADA" if camera_shake_enabled else "DESACTIVADA"))
 	if not camera_shake_enabled:
@@ -840,7 +871,7 @@ func _toggle_sound_effects() -> void:
 	sound_effects_enabled = not sound_effects_enabled
 	if not _save_progress():
 		sound_effects_enabled = previous_value
-		_set_toast("NO SE PUDO GUARDAR EL AJUSTE")
+		_set_toast("NO SE PUDO GUARDAR EL AJUSTE", TOAST_PRIORITY_CRITICAL)
 	else:
 		player.set_sound_enabled(sound_effects_enabled)
 		if not sound_effects_enabled:
@@ -936,8 +967,8 @@ func _load_progress() -> void:
 	armor_level = clampi(int(data.get("armor_level", 0)), 0, 2)
 	best_run_value = maxi(0, int(data.get("best_run_value", 0)))
 	total_expeditions = maxi(0, int(data.get("total_expeditions", 0)))
-	successful_extractions = maxi(0, int(data.get("successful_extractions", 0)))
-	lost_expeditions = maxi(0, int(data.get("lost_expeditions", 0)))
+	successful_extractions = mini(maxi(0, int(data.get("successful_extractions", 0))), total_expeditions)
+	lost_expeditions = mini(maxi(0, int(data.get("lost_expeditions", 0))), total_expeditions - successful_extractions)
 	total_lost_cargo_value = maxi(0, int(data.get("total_lost_cargo_value", 0)))
 	fastest_extraction_time = maxf(0.0, float(data.get("fastest_extraction_time", 0.0)))
 	camera_shake_enabled = bool(data.get("camera_shake_enabled", true))
