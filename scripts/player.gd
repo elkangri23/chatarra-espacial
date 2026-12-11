@@ -1,6 +1,8 @@
 class_name SalvageProbe
 extends CharacterBody2D
 
+signal boost_started
+
 ## Lightweight top-down movement for the first prototype milestone.
 @export var max_speed := 270.0
 @export var acceleration := 720.0
@@ -19,6 +21,7 @@ var _boost_remaining := 0.0
 var boost_cooldown_remaining := 0.0
 var _boost_was_pressed := false
 var _boost_direction := Vector2.ZERO
+var sound_enabled := true
 
 
 func reset_boost() -> void:
@@ -32,6 +35,20 @@ func reset_boost() -> void:
 	boost_sfx.stop()
 
 
+func cancel_active_boost() -> void:
+	_boost_remaining = 0.0
+	_boost_direction = Vector2.ZERO
+	engine_glow.visible = false
+	engine_glow.scale = Vector2.ONE
+	boost_sfx.stop()
+
+
+func set_sound_enabled(enabled: bool) -> void:
+	sound_enabled = enabled
+	if not sound_enabled:
+		boost_sfx.stop()
+
+
 func _physics_process(delta: float) -> void:
 	if not controls_enabled:
 		velocity = Vector2.ZERO
@@ -43,11 +60,15 @@ func _physics_process(delta: float) -> void:
 	boost_cooldown_remaining = maxf(0.0, boost_cooldown_remaining - delta)
 	var boost_pressed := _read_boost_input()
 	if boost_pressed and not _boost_was_pressed and boost_cooldown_remaining <= 0.0:
-		_boost_direction = direction.normalized() if direction.length_squared() > 0.0 else velocity.normalized()
-		if _boost_direction.length_squared() > 0.0:
-			_boost_remaining = boost_duration
-			boost_cooldown_remaining = boost_cooldown
+		var boost_direction := direction.normalized() if direction.length_squared() > 0.0 else velocity.normalized()
+		if boost_direction.length_squared() == 0.0:
+			boost_direction = Vector2.from_angle(rotation - PI / 2.0)
+		_boost_direction = boost_direction
+		_boost_remaining = boost_duration
+		boost_cooldown_remaining = boost_cooldown
+		if sound_enabled:
 			boost_sfx.play()
+		boost_started.emit()
 	_boost_was_pressed = boost_pressed
 	_thrusting = direction.length_squared() > 0.0
 

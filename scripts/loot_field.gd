@@ -12,11 +12,15 @@ const SPAWN_POSITIONS := [
 	Vector2(905.0, 145.0), Vector2(185.0, 550.0), Vector2(590.0, 585.0)
 ]
 const BASE_PICKUP_COUNT := 12
+const MIN_MINE_CLEARANCE := 56.0
+const REPAIR_KIT_SURFACE_CHANCE := 0.06
+const REPAIR_KIT_MID_CHANCE := 0.08
+const REPAIR_KIT_DEEP_CHANCE := 0.10
 
 var _active_pickups: Array[ScrapPickup] = []
 
 
-func populate(beacons: Array[ExtractionBeacon], capacity_level: int) -> void:
+func populate(beacons: Array[ExtractionBeacon], capacity_level: int, mine_positions: Array[Vector2], required_amber_count: int = 0, required_salvage_value: int = 0, prefer_deep_salvage: bool = false) -> void:
 	clear_field()
 	if beacons.is_empty():
 		return
@@ -26,17 +30,103 @@ func populate(beacons: Array[ExtractionBeacon], capacity_level: int) -> void:
 	var shuffled_positions: Array = SPAWN_POSITIONS.duplicate()
 	shuffled_positions.shuffle()
 	var pickup_count := mini(BASE_PICKUP_COUNT + capacity_level, shuffled_positions.size())
-	for index in pickup_count:
-		var spawn_position: Vector2 = shuffled_positions[index]
-		var distance_to_beacon := INF
-		for beacon in beacons:
-			distance_to_beacon = minf(distance_to_beacon, spawn_position.distance_to(beacon.global_position))
+	var candidates: Array[Vector2] = []
+	for candidate_value in shuffled_positions:
+		candidates.append(candidate_value)
+	var spawn_positions := _select_spawn_positions(candidates, pickup_count, mine_positions)
+	var guaranteed_amber_positions := _select_farthest_positions(spawn_positions, required_amber_count, beacons)
+	for spawn_position in spawn_positions:
+		var distance_to_beacon := _nearest_beacon_distance(spawn_position, beacons)
 		var pickup := PICKUP_SCENE.instantiate() as ScrapPickup
-		pickup.kind = _roll_kind(random, distance_to_beacon)
+		pickup.kind = ScrapPickup.Kind.AMBER if guaranteed_amber_positions.has(spawn_position) else _roll_kind(random, distance_to_beacon)
 		pickup.position = spawn_position
 		pickup.collected.connect(_on_pickup_collected)
 		add_child(pickup)
 		_active_pickups.append(pickup)
+	if required_salvage_value > 0:
+		_ensure_minimum_salvage_value(required_salvage_value, beacons, prefer_deep_salvage)
+
+
+func _select_farthest_positions(positions: Array[Vector2], count: int, beacons: Array[ExtractionBeacon]) -> Array[Vector2]:
+	var selected: Array[Vector2] = []
+	var target_count := mini(count, positions.size())
+	while selected.size() < target_count:
+		var farthest_position := Vector2.ZERO
+		var farthest_distance := -1.0
+		for candidate in positions:
+			if selected.has(candidate):
+				continue
+			var distance := _nearest_beacon_distance(candidate, beacons)
+			if distance > farthest_distance:
+				farthest_position = candidate
+				farthest_distance = distance
+		if farthest_distance < 0.0:
+			break
+		selected.append(farthest_position)
+	return selected
+
+
+func _select_spawn_positions(candidates: Array[Vector2], count: int, mine_positions: Array[Vector2]) -> Array[Vector2]:
+	var selected: Array[Vector2] = []
+	for candidate in candidates:
+		if _nearest_mine_distance(candidate, mine_positions) < MIN_MINE_CLEARANCE:
+			continue
+		selected.append(candidate)
+		if selected.size() == count:
+			return selected
+
+	while selected.size() < count:
+		var best_position := Vector2.ZERO
+		var best_clearance := -1.0
+		for candidate in candidates:
+			if selected.has(candidate):
+				continue
+			var clearance := _nearest_mine_distance(candidate, mine_positions)
+			if clearance > best_clearance:
+				best_clearance = clearance
+				best_position = candidate
+		if best_clearance < 0.0:
+			break
+		selected.append(best_position)
+	return selected
+
+
+func _nearest_mine_distance(position_to_check: Vector2, mine_positions: Array[Vector2]) -> float:
+	var nearest_distance := INF
+	for mine_position in mine_positions:
+		nearest_distance = minf(nearest_distance, position_to_check.distance_to(mine_position))
+	return nearest_distance
+
+
+func _nearest_beacon_distance(position_to_check: Vector2, beacons: Array[ExtractionBeacon]) -> float:
+	var nearest_distance := INF
+	for beacon in beacons:
+		nearest_distance = minf(nearest_distance, position_to_check.distance_to(beacon.global_position))
+	return nearest_distance
+
+
+func _ensure_minimum_salvage_value(target_value: int, beacons: Array[ExtractionBeacon], prefer_deep: bool) -> void:
+	var current_value := 0
+	for pickup in _active_pickups:
+		current_value += pickup.get_credit_value()
+	while current_value < target_value:
+		var candidate_index := -1
+		var candidate_distance := -1.0 if prefer_deep else INF
+		for index in _active_pickups.size():
+			var pickup := _active_pickups[index]
+			if pickup.kind == ScrapPickup.Kind.CORAL:
+				continue
+			var distance := _nearest_beacon_distance(pickup.global_position, beacons)
+			var is_better_candidate := distance > candidate_distance if prefer_deep else distance < candidate_distance
+			if is_better_candidate:
+				candidate_index = index
+				candidate_distance = distance
+		if candidate_index < 0:
+			break
+		var upgraded_pickup := _active_pickups[candidate_index]
+		var previous_value := upgraded_pickup.get_credit_value()
+		upgraded_pickup.kind = ScrapPickup.Kind.CORAL
+		current_value += upgraded_pickup.get_credit_value() - previous_value
 
 
 func clear_field() -> void:
@@ -50,7 +140,46 @@ func consume_pickup(pickup: ScrapPickup) -> void:
 	_active_pickups.erase(pickup)
 
 
+func retry_nearby_repair_collection(probe: SalvageProbe) -> void:
+	for pickup in _active_pickups:
+		if not is_instance_valid(pickup) or pickup.is_queued_for_deletion():
+			continue
+		if pickup.kind != ScrapPickup.Kind.REPAIR:
+			continue
+		if not pickup.is_player_nearby(probe):
+			continue
+		pickup.retry_repair_collection(probe)
+		return
+
+
+func active_pickup_count(kind: int = -1) -> int:
+	var count := 0
+	for pickup in _active_pickups:
+		if not is_instance_valid(pickup) or pickup.is_queued_for_deletion():
+			continue
+		if kind >= 0 and pickup.kind != kind:
+			continue
+		count += 1
+	return count
+
+
+func active_salvage_value() -> int:
+	var value := 0
+	for pickup in _active_pickups:
+		if not is_instance_valid(pickup) or pickup.is_queued_for_deletion():
+			continue
+		value += pickup.get_credit_value()
+	return value
+
+
 func _roll_kind(random: RandomNumberGenerator, distance_to_beacon: float) -> int:
+	var repair_chance := REPAIR_KIT_SURFACE_CHANCE
+	if distance_to_beacon >= 320.0:
+		repair_chance = REPAIR_KIT_DEEP_CHANCE
+	elif distance_to_beacon >= 180.0:
+		repair_chance = REPAIR_KIT_MID_CHANCE
+	if random.randf() < repair_chance:
+		return ScrapPickup.Kind.REPAIR
 	var roll := random.randf()
 	var rare_chance := 0.06
 	var uncommon_chance := 0.28

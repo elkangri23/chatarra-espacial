@@ -50,13 +50,22 @@ func reset_for_expedition(beacons: Array[ExtractionBeacon]) -> void:
 			break
 
 	if selected.size() < _mines.size():
-		for candidate_value in candidates:
-			var fallback_candidate: Vector2 = candidate_value
-			if _is_too_close_to_beacon(fallback_candidate, beacons) or selected.has(fallback_candidate):
-				continue
-			selected.append(fallback_candidate)
-			if selected.size() == _mines.size():
+		while selected.size() < _mines.size():
+			var fallback_candidate := Vector2.ZERO
+			var fallback_clearance := -1.0
+			for candidate_value in candidates:
+				var candidate: Vector2 = candidate_value
+				if _is_too_close_to_beacon(candidate, beacons) or selected.has(candidate):
+					continue
+				var nearest_selected_distance := INF
+				for chosen_position in selected:
+					nearest_selected_distance = minf(nearest_selected_distance, candidate.distance_to(chosen_position))
+				if nearest_selected_distance > fallback_clearance:
+					fallback_candidate = candidate
+					fallback_clearance = nearest_selected_distance
+			if fallback_clearance < 0.0:
 				break
+			selected.append(fallback_candidate)
 
 	for index in _mines.size():
 		_mines[index].reset_at(selected[index])
@@ -71,6 +80,13 @@ func nearest_mine_to(position_to_check: Vector2) -> MineHazard:
 			nearest = mine
 			nearest_distance = distance
 	return nearest
+
+
+func mine_positions() -> Array[Vector2]:
+	var positions: Array[Vector2] = []
+	for mine in _mines:
+		positions.append(mine.global_position)
+	return positions
 
 
 func _is_too_close_to_beacon(position_to_check: Vector2, beacons: Array[ExtractionBeacon]) -> bool:

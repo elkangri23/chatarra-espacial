@@ -11,6 +11,8 @@ static func configure_defaults() -> void:
 	_bind_action("game_start", [KEY_ENTER, KEY_KP_ENTER], [JOY_BUTTON_START])
 	_bind_action("game_confirm", [KEY_ENTER, KEY_KP_ENTER], [JOY_BUTTON_A])
 	_bind_action("game_pause", [KEY_ESCAPE], [JOY_BUTTON_START])
+	_bind_action("game_toggle_shake", [KEY_F5], [JOY_BUTTON_RIGHT_STICK])
+	_bind_action("game_toggle_sound", [KEY_F6], [JOY_BUTTON_LEFT_STICK])
 	_bind_action("game_extract", [KEY_E], [JOY_BUTTON_A])
 	_bind_action("game_buy_capacity", [KEY_1], [JOY_BUTTON_X])
 	_bind_action("game_buy_engine", [KEY_2], [JOY_BUTTON_Y])
