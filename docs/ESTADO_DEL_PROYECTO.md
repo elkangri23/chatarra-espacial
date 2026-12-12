@@ -42,7 +42,7 @@ El alcance tomado de la especificación original es una versión local de escrit
 - Guardado JSON con archivo temporal, validación y recuperación desde copia de respaldo; el récord nuevo de ritmo de recogida admite campañas guardadas anteriores.
 - La validación del guardado acepta los números enteros que JSON devuelve como decimales y los normaliza al recuperar el ciclo de contratos.
 - Carga del proyecto en Godot 4.3 sin errores de parseo y arranque de la escena principal en modo headless durante tres frames.
-- Flujo funcional aislado en headless: recogida, extracción persistida y recuperada al cargar otra escena, compra de mejora y derrota por tiempo; la navegación real y las colisiones aún requieren validación interactiva.
+- Flujo funcional aislado en headless: recogida por movimiento y colisión real, extracción persistida y recuperada al cargar otra escena, compra de mejora y derrota por tiempo; faltan pruebas manuales de mando, combate y estados de interfaz.
 - HUD en vuelo y pausa con bodega, valor en riesgo, tipos de botín restantes, kits, objetivos, amenazas, dirección/distancia a la baliza y ritmo de recogida.
 - Resultados con carga utilizada, ritmo de créditos por minuto, impactos, esquivas, contrato y bonus cobrados o perdidos.
 - La base muestra los récords de botín, extracción rápida y ritmo de recogida.
