@@ -44,7 +44,7 @@ El alcance tomado de la especificación original es una versión local de escrit
 - Muestreo de 40 campos por contrato: los objetivos de carga y las cantidades objetivo caben en la bodega inicial en todas las muestras.
 - Carga del proyecto en Godot 4.3 sin errores de parseo y arranque de la escena principal en modo headless durante tres frames.
 - Flujos aislados en headless: recogida por movimiento y colisión real; contrato cumplido, extraído y restaurado desde JSON; compra de mejora y derrota por tiempo. Mando y combate aún requieren prueba interactiva.
-- Capturas revisadas a 1024 × 576 (tamaño mínimo) en base, expedición, pausa y resultados; el panel de campaña se amplió y compactó. Falta la revisión visual a 1280 × 720.
+- Capturas revisadas a 1024 × 576 y 1280 × 720 en base, expedición, pausa y resultados; los textos caben en ambos tamaños y el panel de campaña se amplió y compactó.
 - HUD en vuelo y pausa con bodega, valor en riesgo, tipos de botín restantes, kits, objetivos, amenazas, dirección/distancia a la baliza y ritmo de recogida.
 - Resultados con carga utilizada, ritmo de créditos por minuto, impactos, esquivas, contrato y bonus cobrados o perdidos.
 - La base muestra los récords de botín, extracción rápida y ritmo de recogida.
@@ -56,7 +56,6 @@ El alcance tomado de la especificación original es una versión local de escrit
 
 1. **Jugar y ajustar el equilibrio.** Hacer varias expediciones con sondas nuevas y mejoradas. Un sondeo headless con piloto automático a velocidad 4× logró 4/4 extracciones rápidas con 30 CR. en unos 6 s, 3/3 con objetivo de 90 CR. en unos 9 s y 2/2 salidas de campo casi agotado en 49–55 s, llegando con casco 1 y dos impactos. Es solo una señal exploratoria, no sustituye partidas humanas. Revisar duración, capacidad, precios de mejoras, cantidad/valor de botín, frecuencia de reparación y presión de minas/dron; usar porcentaje de extracciones, carga por minuto, pérdidas e impactos, y ajustar si los datos lo justifican.
 2. **Pasada de validación funcional.** Comprobar el flujo completo: inicio, contratos, recogida, bodega llena, reparación, extracción, derrota por tiempo y por casco, abandono, pausa/foco de ventana, compras, guardado y recuperación, mando, ventana completa y proporciones de pantalla. El repositorio no contiene actualmente una suite de pruebas automatizadas; la simulación headless no sustituye jugar esos flujos con controles y colisiones reales.
-3. **Revisar la legibilidad del HUD.** Comprobar la interfaz a 1280 × 720 y revisar estados con más información para asegurarse de que ningún texto quede cortado. La revisión actual cubre 1024 × 576 y los cuatro estados principales.
 
 ### Pulido según el objetivo de lanzamiento
 
@@ -72,7 +71,7 @@ No se han implementado multijugador, narrativa extensa, generación procedural c
 
 - El ciclo acordado se juega de principio a fin varias veces sin bloqueos ni pérdida inesperada del guardado.
 - Las cifras de economía y dificultad se ajustan tras varias partidas y la tasa de extracción/resultados son razonables para el ritmo deseado.
-- El HUD se lee en las resoluciones previstas.
+- El HUD se leyó en 1024 × 576 y 1280 × 720 en los cuatro estados principales.
 - El estilo visual y el audio se consideran suficientes para la versión local objetivo.
 
 ## Estructura y ejecución
