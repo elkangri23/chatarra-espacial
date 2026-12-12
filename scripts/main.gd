@@ -94,6 +94,7 @@ var selected_contract_offer_index := 0
 var secured_contracts_this_cycle: Array[int] = []
 var best_runs: Array[int] = []
 var fastest_extraction_time := 0.0
+var best_salvage_rate_per_minute := 0
 
 var cargo_slots := 0
 var cargo_value := 0
@@ -709,7 +710,9 @@ func _finish_expedition(success: bool, message: String) -> void:
 	var salvage_report := ScrapPickup.format_salvage_counts(salvaged_by_kind)
 	if repair_kits_used > 0:
 		salvage_report += " · KITS DE REPARACIÓN %d" % repair_kits_used
-	var run_report := "CASCO %d/%d · IMPACTOS %d (MINA %d / DRON %d) · ESQUIVAS %d · CARGA %d/%d · DURACIÓN %s · RESTANTE %s" % [hull, _max_hull(), damage_taken_this_run, mine_impacts_this_run, drone_impacts_this_run, successful_evasions_this_run, cargo_slots, _cargo_capacity(), _format_time(elapsed_time), _format_time(remaining_time)]
+	var cargo_capacity_percent := roundi(float(cargo_slots) / float(_cargo_capacity()) * 100.0)
+	var salvage_rate_per_minute := _salvage_rate_per_minute()
+	var run_report := "CASCO %d/%d · IMPACTOS %d (MINA %d / DRON %d) · ESQUIVAS %d · BODEGA %d/%d (%d%%) · RITMO %d CR/MIN · DURACIÓN %s · RESTANTE %s" % [hull, _max_hull(), damage_taken_this_run, mine_impacts_this_run, drone_impacts_this_run, successful_evasions_this_run, cargo_slots, _cargo_capacity(), cargo_capacity_percent, salvage_rate_per_minute, _format_time(elapsed_time), _format_time(remaining_time)]
 	var diversity_bonus := _salvage_diversity_bonus()
 	if success:
 		_nearest_beacon_to_player().play_extraction_pulse()
@@ -733,6 +736,8 @@ func _finish_expedition(success: bool, message: String) -> void:
 		var secured_value := cargo_value + contract_bonus + streak_bonus + cycle_bonus + diversity_bonus
 		credits += secured_value
 		best_run_value = maxi(best_run_value, secured_value)
+		var new_salvage_rate_record := salvage_rate_per_minute > best_salvage_rate_per_minute
+		best_salvage_rate_per_minute = maxi(best_salvage_rate_per_minute, salvage_rate_per_minute)
 		var run_rank := _record_best_run(secured_value)
 		var set_fastest_record := cargo_value >= 30 and (
 			fastest_extraction_time <= 0.0 or elapsed_time < fastest_extraction_time
@@ -746,6 +751,8 @@ func _finish_expedition(success: bool, message: String) -> void:
 			rank_report = " · TOP %d" % run_rank
 		if set_fastest_record:
 			rank_report += " · RÉCORD RÁPIDO"
+		if new_salvage_rate_record:
+			rank_report += " · RÉCORD DE RITMO"
 		if cycle_bonus > 0:
 			rank_report += " · CICLO COMPLETADO"
 		rank_report += " · RACHA %d%s" % [current_extraction_streak, " · RÉCORD" if new_streak_record else ""]
@@ -1022,6 +1029,29 @@ func _repair_kit_guidance() -> String:
 		return " · SIN KIT"
 	var distance := roundi(player.global_position.distance_to(nearest_kit.global_position))
 	return " · KIT %s %d u." % [_direction_glyph(nearest_kit.global_position), distance]
+
+
+func _field_composition_text() -> String:
+	return "CAMPO · T %d · Á %d · C %d · K %d" % [
+		loot_field.active_pickup_count(ScrapPickup.Kind.TURQUOISE),
+		loot_field.active_pickup_count(ScrapPickup.Kind.AMBER),
+		loot_field.active_pickup_count(ScrapPickup.Kind.CORAL),
+		loot_field.active_pickup_count(ScrapPickup.Kind.REPAIR)
+	]
+
+
+func _salvage_rate_per_minute() -> int:
+	return roundi(float(cargo_value) * 60.0 / maxf(elapsed_time, 1.0))
+
+
+func _salvage_rate_record_status(rate: int) -> String:
+	if cargo_value <= 0:
+		return ""
+	if rate > best_salvage_rate_per_minute:
+		return " · RÉCORD EN CURSO"
+	if rate == best_salvage_rate_per_minute:
+		return " · IGUALA RÉCORD"
+	return ""
 
 
 func _nearest_salvage_diversity_target() -> ScrapPickup:
@@ -1404,10 +1434,11 @@ func _refresh_hud() -> void:
 			subtitle_label.text = "SONDA %02d · OFERTA %d/%d · %s" % [1 + engine_level, selected_contract_offer_index + 1, offer_count, _contract_preview(upcoming_contract_type)]
 			subtitle_label.add_theme_color_override("font_color", _contract_preview_color(upcoming_contract_type))
 			var fastest_display := _format_time(fastest_extraction_time) if fastest_extraction_time > 0.0 else "—"
+			var best_salvage_rate_display := "%d CR/MIN" % best_salvage_rate_per_minute if best_salvage_rate_per_minute > 0 else "—"
 			var extraction_rate := 0
 			if total_expeditions > 0:
 				extraction_rate = roundi(float(successful_extractions) / float(total_expeditions) * 100.0)
-			status_label.text = "●  CRÉDITOS  %d\nMEJOR BOTÍN  %d\nSALIDAS %d · ÉXITO %d%%\nPERDIDAS %d · ABANDONOS %d · CARGA PERDIDA %d CR.\nBONUS %d · RACHA %d · RÉCORD %d\nCICLO %d/%d · ASEGURADOS %d/%d · OFERTA %d/%d · COMPLETADOS %d\nRÉCORD RÁPIDO %s\n%s" % [credits, best_run_value, total_expeditions, extraction_rate, lost_expeditions, abandoned_expeditions, total_lost_cargo_value, contract_bonuses_collected, current_extraction_streak, best_extraction_streak, contract_cycle_position, CONTRACTS_PER_CYCLE, _secured_contract_count(), CONTRACTS_PER_CYCLE, selected_contract_offer_index + 1, offer_count, completed_contract_cycles, fastest_display, _best_runs_text()]
+			status_label.text = "●  CRÉDITOS  %d\nMEJOR BOTÍN  %d\nSALIDAS %d · ÉXITO %d%%\nPERDIDAS %d · ABANDONOS %d · CARGA PERDIDA %d CR.\nBONUS %d · RACHA %d · RÉCORD %d\nCICLO %d/%d · ASEGURADOS %d/%d · OFERTA %d/%d · COMPLETADOS %d\nRÉCORD RÁPIDO %s · RITMO %s\n%s" % [credits, best_run_value, total_expeditions, extraction_rate, lost_expeditions, abandoned_expeditions, total_lost_cargo_value, contract_bonuses_collected, current_extraction_streak, best_extraction_streak, contract_cycle_position, CONTRACTS_PER_CYCLE, _secured_contract_count(), CONTRACTS_PER_CYCLE, selected_contract_offer_index + 1, offer_count, completed_contract_cycles, fastest_display, best_salvage_rate_display, _best_runs_text()]
 			status_label.text += "\nPIEZAS · TURQUESA %d · ÁMBAR %d · CORAL %d" % [collected_salvage_by_kind[ScrapPickup.Kind.TURQUOISE], collected_salvage_by_kind[ScrapPickup.Kind.AMBER], collected_salvage_by_kind[ScrapPickup.Kind.CORAL]]
 			if total_repair_kits_used > 0 or total_impacts_taken > 0 or total_successful_evasions > 0:
 				status_label.text += "\nKITS %d · IMPACTOS %d · ESQUIVAS %d" % [total_repair_kits_used, total_impacts_taken, total_successful_evasions]
@@ -1443,10 +1474,8 @@ func _refresh_hud() -> void:
 				hull_display += "  ·  BAJO"
 			status_label.text = "⏱  %s\n%s  ·  %s" % [time_display, _cargo_status_text(), hull_display]
 			var remaining_field_objects := loot_field.active_pickup_count()
-			var remaining_salvage_signals := loot_field.active_salvage_count()
-			var remaining_repair_kits := loot_field.active_pickup_count(ScrapPickup.Kind.REPAIR)
 			var remaining_field_salvage_value := loot_field.active_salvage_value()
-			status_label.text += "\nSEÑALES %d · KITS %d" % [remaining_salvage_signals, remaining_repair_kits]
+			status_label.text += "\n%s" % _field_composition_text()
 			if remaining_field_salvage_value > 0:
 				status_label.text += "\nVALOR EN CAMPO · %d CR." % remaining_field_salvage_value
 			if remaining_field_objects == 0:
@@ -1514,19 +1543,21 @@ func _refresh_hud() -> void:
 			var boost_status := "ESQUIVA %0.1f s" % boost_evasion_remaining if boost_evasion_remaining > 0.0 else ("LISTO" if player.boost_cooldown_remaining <= 0.0 else "RECARGA %0.1f s" % maxf(0.1, player.boost_cooldown_remaining))
 			var expedition_shake_status := "SÍ" if camera_shake_enabled else "NO"
 			var expedition_sound_status := _sound_output_status()
+			var current_salvage_rate := _salvage_rate_per_minute()
+			var rate_record_status := _salvage_rate_record_status(current_salvage_rate)
 			var expedition_hint := "MINAS Y DRON DAÑAN EL CASCO"
 			if remaining_field_objects == 0:
 				expedition_hint = "CAMPO AGOTADO · NO QUEDAN RECOGIBLES"
 			if cargo_fill >= 1.0:
 				expedition_hint = "BODEGA LLENA · VUELVE A UNA BALIZA"
-			controls_label.text = "WASD / FLECHAS / STICK: MOVER    E / A: EXTRAER CON CARGA    ESC / START: PAUSA · F11: PANTALLA\nESPACIO / RB: IMPULSO-EVASIÓN %s · F5 / R3: SACUDIDA %s · F6 / L3: SONIDO %s · F7/F8: %d%%\n%s\n%s\nA BORDO: %d cr. · REPARACIONES %d · %s · %s" % [boost_status, expedition_shake_status, expedition_sound_status, sound_volume_percent, ScrapPickup.hud_legend(salvaged_by_kind), _contract_progress_text(), cargo_value, repair_kits_used, _extraction_streak_status(), toast if toast_time > 0.0 else expedition_hint]
+			controls_label.text = "WASD / FLECHAS / STICK: MOVER    E / A: EXTRAER CON CARGA    ESC / START: PAUSA · F11: PANTALLA\nESPACIO / RB: IMPULSO-EVASIÓN %s · F5 / R3: SACUDIDA %s · F6 / L3: SONIDO %s · F7/F8: %d%%\n%s\n%s\nA BORDO: %d cr. · REPARACIONES %d · RITMO %d CR/MIN%s · %s · %s" % [boost_status, expedition_shake_status, expedition_sound_status, sound_volume_percent, ScrapPickup.hud_legend(salvaged_by_kind), _contract_progress_text(), cargo_value, repair_kits_used, current_salvage_rate, rate_record_status, _extraction_streak_status(), toast if toast_time > 0.0 else expedition_hint]
 		GameState.PAUSED:
 			subtitle_label.text = "EXPEDICIÓN EN PAUSA"
 			var paused_field_object_count := loot_field.active_pickup_count()
-			var paused_salvage_signal_count := loot_field.active_salvage_count()
-			var paused_repair_kit_count := loot_field.active_pickup_count(ScrapPickup.Kind.REPAIR)
 			var paused_field_salvage_value := loot_field.active_salvage_value()
-			var paused_pickup_status := "SEÑALES %d · KITS %d · %s" % [paused_salvage_signal_count, paused_repair_kit_count, _extraction_streak_status()]
+			var paused_salvage_rate := _salvage_rate_per_minute()
+			var paused_pickup_status := "%s · %s" % [_field_composition_text(), _extraction_streak_status()]
+			paused_pickup_status += " · RITMO %d CR/MIN%s" % [paused_salvage_rate, _salvage_rate_record_status(paused_salvage_rate)]
 			paused_pickup_status += " · USADOS %d" % repair_kits_used
 			if paused_field_object_count == 0:
 				paused_pickup_status += " · CAMPO AGOTADO"
@@ -1874,6 +1905,7 @@ func _load_progress() -> void:
 		total_unclassified_impacts_taken = total_impacts_taken
 	total_successful_evasions = maxi(0, int(data.get("total_successful_evasions", 0)))
 	fastest_extraction_time = maxf(0.0, float(data.get("fastest_extraction_time", 0.0)))
+	best_salvage_rate_per_minute = maxi(0, int(data.get("best_salvage_rate_per_minute", 0)))
 	total_repair_kits_used = maxi(0, int(data.get("total_repair_kits_used", 0)))
 	collected_salvage_by_kind = [0, 0, 0]
 	var saved_collected_salvage: Variant = data.get("collected_salvage_by_kind", [])
@@ -1962,6 +1994,7 @@ func _save_progress() -> bool:
 		"total_lost_cargo_value": total_lost_cargo_value,
 		"best_runs": best_runs,
 		"fastest_extraction_time": fastest_extraction_time,
+		"best_salvage_rate_per_minute": best_salvage_rate_per_minute,
 		"camera_shake_enabled": camera_shake_enabled,
 		"sound_effects_enabled": sound_effects_enabled,
 		"sound_volume_percent": sound_volume_percent,
@@ -2051,7 +2084,7 @@ func _is_progress_data_valid(data: Variant) -> bool:
 		var value: Variant = data[field]
 		if not _is_integer_progress_number(value):
 			return false
-	var optional_integer_fields: Array[String] = ["total_lost_cargo_value", "total_impacts_taken", "total_mine_impacts_taken", "total_drone_impacts_taken", "total_unclassified_impacts_taken", "total_successful_evasions", "total_repair_kits_used", "scanner_level", "capacitor_level", "last_contract_type", "selected_contract_offer_index", "contract_bonuses_collected", "completed_contract_cycles", "current_extraction_streak", "best_extraction_streak", "sound_volume_percent", "abandoned_expeditions"]
+	var optional_integer_fields: Array[String] = ["total_lost_cargo_value", "total_impacts_taken", "total_mine_impacts_taken", "total_drone_impacts_taken", "total_unclassified_impacts_taken", "total_successful_evasions", "total_repair_kits_used", "scanner_level", "capacitor_level", "last_contract_type", "selected_contract_offer_index", "contract_bonuses_collected", "completed_contract_cycles", "current_extraction_streak", "best_extraction_streak", "sound_volume_percent", "abandoned_expeditions", "best_salvage_rate_per_minute"]
 	for field in optional_integer_fields:
 		if not data.has(field):
 			continue

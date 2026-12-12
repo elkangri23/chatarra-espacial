@@ -94,11 +94,15 @@ Hay tres tipos de chatarra. Cada pieza concede créditos al extraer y ocupa espa
 
 La bodega inicial tiene **18 huecos**. Una pieza que no cabe permanece en el campo; el HUD indica cuántos huecos tienes libres y cuántos necesita. Llenar la bodega es una señal para considerar el regreso, aunque todavía quede tiempo.
 
+Durante la expedición y la pausa, el panel muestra cuántas piezas turquesa, ámbar y coral siguen disponibles, además de los kits de reparación. Así puedes ver si queda en el campo el tipo de botín que necesitas para un contrato o para completar la muestra de tres piezas.
+
 El valor y la rareza dependen de la distancia a las balizas: las zonas profundas tienden a ofrecer mejor botín y también alejan de una extracción segura. El campo se distribuye evitando las minas siempre que sea posible.
 
 ### Extracción y riesgo
 
 Las balizas son los puntos donde se asegura la carga. Debes estar dentro de su radio y llevar chatarra para poder extraer. El cobro previsto suma la carga y los bonus disponibles.
+
+El HUD calcula durante el vuelo y la pausa los créditos de chatarra recogidos por minuto y avisa si el ritmo supera tu récord. Al volver a la base puedes consultar la marca guardada. Es una referencia para valorar cómo está rindiendo la expedición; el valor puede cambiar al recoger más piezas.
 
 Cada expedición dura **100 segundos** al inicio. Si se agota el tiempo o el casco llega a cero, la salida termina y se pierde la carga no asegurada. El saldo y las mejoras de la campaña no se pierden por fallar una expedición.
 
@@ -140,7 +144,7 @@ Los créditos permiten comprar hasta dos niveles de cada mejora:
 - **Escáner:** +40 unidades de alcance de detección por nivel.
 - **Condensador:** reduce 0,3 segundos el enfriamiento del impulso por nivel.
 
-La campaña guarda créditos, mejoras, contratos, récords, estadísticas y preferencias. Se conservan las mejores extracciones, las salidas y sus resultados, las pérdidas, los impactos, las reparaciones y las evasiones. Los ajustes de sonido, sacudida de cámara y pantalla completa también se recuerdan.
+La campaña guarda créditos, mejoras, contratos, récords, estadísticas y preferencias. Se conservan las mejores extracciones, el récord de ritmo de recogida, las salidas y sus resultados, las pérdidas, los impactos, las reparaciones y las evasiones. El récord de ritmo solo se actualiza al extraer con éxito. Los ajustes de sonido, sacudida de cámara y pantalla completa también se recuerdan.
 
 El progreso se guarda como `user://chatarra_save.json`. Godot ubica `user://` en el directorio de datos de la aplicación para cada sistema operativo. El guardado usa archivos temporales y una copia de respaldo para poder recuperarse ante un archivo dañado.
 
@@ -151,7 +155,7 @@ El juego pasa por cuatro estados:
 1. **Base:** saldo, estadísticas, ofertas de contrato y mejoras.
 2. **Expedición:** exploración en tiempo real, objetivos, carga y amenazas.
 3. **Pausa:** resumen del riesgo, progreso, navegación y opciones de sonido.
-4. **Resultados:** créditos asegurados o perdidos, bonus, contrato, duración e impactos de la salida.
+4. **Resultados:** créditos asegurados o perdidos, bonus, contrato, duración e impactos de la salida. El resumen también muestra qué porcentaje de la bodega ocupaste y el ritmo de recogida en créditos por minuto para comparar expediciones.
 
 ## Estructura del proyecto
 
@@ -183,5 +187,7 @@ assets/audio/                Efectos de sonido WAV
 ## Desarrollo
 
 Las acciones de teclado y mando se agrupan en `scripts/game_input_bindings.gd`. Los principales elementos de juego son escenas independientes para facilitar su ajuste y evolución. El punto de entrada está definido en `project.godot` y apunta a `scenes/main.tscn`.
+
+Consulta [el estado del proyecto](docs/ESTADO_DEL_PROYECTO.md) para ver qué está implementado y qué falta para cerrar el alcance.
 
 El proyecto ya incluye un prototipo jugable con guardado local. El equilibrio entre duración de las salidas, capacidad de carga, valor del botín y presión de los peligros sigue siendo parte del desarrollo.
