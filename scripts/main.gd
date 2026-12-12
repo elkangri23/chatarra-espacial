@@ -79,6 +79,10 @@ var lost_expeditions := 0
 var abandoned_expeditions := 0
 var total_lost_cargo_value := 0
 var total_impacts_taken := 0
+var total_mine_impacts_taken := 0
+var total_drone_impacts_taken := 0
+var total_unclassified_impacts_taken := 0
+var total_successful_evasions := 0
 var contract_bonuses_collected := 0
 var completed_contract_cycles := 0
 var current_extraction_streak := 0
@@ -100,6 +104,9 @@ var repair_kits_used := 0
 var total_repair_kits_used := 0
 var hull := 3
 var damage_taken_this_run := 0
+var mine_impacts_this_run := 0
+var drone_impacts_this_run := 0
+var successful_evasions_this_run := 0
 var remaining_time := BASE_RUN_TIME
 var elapsed_time := 0.0
 var invulnerability_time := 0.0
@@ -151,6 +158,7 @@ func _ready() -> void:
 	_apply_sound_volume()
 	drone.windup_started.connect(_on_drone_windup_started)
 	drone.player_hit.connect(_on_drone_player_hit)
+	drone.attack_missed.connect(_on_drone_attack_missed)
 	player.boost_started.connect(_on_player_boost_started)
 	player.boost_ready.connect(_on_player_boost_ready)
 	loot_field.pickup_collected.connect(_on_pickup_collected)
@@ -167,10 +175,14 @@ func _notification(what: int) -> void:
 
 func _process(delta: float) -> void:
 	var previous_toast_time := toast_time
+	var abandon_countdown_changed := false
 	if abandon_confirmation_pending:
+		var previous_abandon_countdown := ceili(abandon_confirmation_remaining)
 		abandon_confirmation_remaining = maxf(0.0, abandon_confirmation_remaining - delta)
 		if abandon_confirmation_remaining <= 0.0:
 			_cancel_abandon_confirmation()
+		else:
+			abandon_countdown_changed = ceili(abandon_confirmation_remaining) != previous_abandon_countdown
 	if toast_time > 0.0 and state != GameState.PAUSED:
 		toast_time = maxf(0.0, toast_time - delta)
 	if state == GameState.EXPEDITION:
@@ -245,7 +257,7 @@ func _process(delta: float) -> void:
 	if toast_time <= 0.0:
 		toast = ""
 		toast_priority = TOAST_PRIORITY_INFO
-	if state == GameState.EXPEDITION or previous_toast_time != toast_time:
+	if state == GameState.EXPEDITION or previous_toast_time != toast_time or abandon_countdown_changed:
 		_refresh_hud()
 	if state == GameState.EXPEDITION:
 		queue_redraw()
@@ -257,7 +269,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if (
 		state == GameState.PAUSED
 		and abandon_confirmation_pending
-		and (event is InputEventKey or event is InputEventJoypadButton)
+		and event.is_pressed()
 		and not event.is_action_pressed("game_abandon")
 	):
 		_cancel_abandon_confirmation()
@@ -346,6 +358,7 @@ func _pause_expedition() -> void:
 	player.controls_enabled = false
 	player.velocity = Vector2.ZERO
 	player.cancel_active_boost()
+	boost_evasion_remaining = 0.0
 	player.modulate = Color.WHITE
 	player_camera.offset = Vector2.ZERO
 	camera_shake_remaining = 0.0
@@ -423,6 +436,9 @@ func _start_expedition() -> void:
 	repair_kits_used = 0
 	hull = _max_hull()
 	damage_taken_this_run = 0
+	mine_impacts_this_run = 0
+	drone_impacts_this_run = 0
+	successful_evasions_this_run = 0
 	elapsed_time = 0.0
 	remaining_time = BASE_RUN_TIME + battery_level * 20.0
 	invulnerability_time = 0.0
@@ -547,10 +563,25 @@ func _on_mine_triggered(mine: MineHazard) -> void:
 
 
 func _damage_player(direction: Vector2, source: String) -> void:
+	if boost_evasion_remaining > 0.0:
+		if invulnerability_time <= 0.0:
+			successful_evasions_this_run += 1
+			total_successful_evasions += 1
+			_spawn_burst(player.global_position, Color("77d8d0"), 8)
+			_play_sfx(SFX_COLLECT, 1.55, TOAST_PRIORITY_CONTRACT)
+		return
 	if invulnerability_time > 0.0:
 		return
 	total_impacts_taken += 1
 	damage_taken_this_run += 1
+	if source == "MINA":
+		mine_impacts_this_run += 1
+		total_mine_impacts_taken += 1
+	elif source == "DRON":
+		drone_impacts_this_run += 1
+		total_drone_impacts_taken += 1
+	else:
+		total_unclassified_impacts_taken += 1
 	hull -= 1
 	invulnerability_time = 1.3
 	damage_source_direction = -direction.normalized() if direction.length_squared() > 0.0 else Vector2.UP
@@ -590,11 +621,24 @@ func _on_drone_player_hit(direction: Vector2) -> void:
 		_damage_player(direction, "DRON")
 
 
+func _on_drone_attack_missed(intercepting: bool) -> void:
+	if state != GameState.EXPEDITION:
+		return
+	successful_evasions_this_run += 1
+	total_successful_evasions += 1
+	var evade_message := "ANTICIPACIÓN ESQUIVADA" if intercepting else "EMBESTIDA ESQUIVADA"
+	var evade_priority := TOAST_PRIORITY_CRITICAL if intercepting else TOAST_PRIORITY_ALERT
+	_set_toast(evade_message, evade_priority)
+	_spawn_burst(player.global_position, Color("77d8d0"), 8)
+	_play_sfx(SFX_COLLECT, 1.55, TOAST_PRIORITY_CONTRACT)
+	_refresh_hud()
+	queue_redraw()
+
+
 func _on_player_boost_started() -> void:
 	if state != GameState.EXPEDITION:
 		return
 	boost_evasion_remaining = BOOST_EVASION_DURATION
-	invulnerability_time = maxf(invulnerability_time, BOOST_EVASION_DURATION)
 
 
 func _on_player_boost_ready() -> void:
@@ -665,7 +709,7 @@ func _finish_expedition(success: bool, message: String) -> void:
 	var salvage_report := ScrapPickup.format_salvage_counts(salvaged_by_kind)
 	if repair_kits_used > 0:
 		salvage_report += " · KITS DE REPARACIÓN %d" % repair_kits_used
-	var run_report := "CASCO %d/%d · IMPACTOS %d · CARGA %d/%d · DURACIÓN %s · RESTANTE %s" % [hull, _max_hull(), damage_taken_this_run, cargo_slots, _cargo_capacity(), _format_time(elapsed_time), _format_time(remaining_time)]
+	var run_report := "CASCO %d/%d · IMPACTOS %d (MINA %d / DRON %d) · ESQUIVAS %d · CARGA %d/%d · DURACIÓN %s · RESTANTE %s" % [hull, _max_hull(), damage_taken_this_run, mine_impacts_this_run, drone_impacts_this_run, successful_evasions_this_run, cargo_slots, _cargo_capacity(), _format_time(elapsed_time), _format_time(remaining_time)]
 	var diversity_bonus := _salvage_diversity_bonus()
 	if success:
 		_nearest_beacon_to_player().play_extraction_pulse()
@@ -729,7 +773,8 @@ func _finish_expedition(success: bool, message: String) -> void:
 		var missed_bonus_total := contract_bonus_lost + cycle_bonus_lost + streak_bonus_lost + diversity_bonus
 		var missed_bonus_report := "\nBONUS NO COBRADOS · %d CR." % missed_bonus_total if missed_bonus_total > 0 else ""
 		var loss_summary := "PERDISTE %d CR. · ACUMULADO %d CR." % [cargo_value, total_lost_cargo_value] if cargo_value > 0 else "SIN CARGA PERDIDA · ACUMULADO %d CR." % total_lost_cargo_value
-		result_message = "%s · %s%s%s%s%s\n%s\n%s\n%s" % [message, loss_summary, streak_report, cycle_report, diversity_lost_report, missed_bonus_report, salvage_report, contract_report, run_report]
+		var abandonment_report := "\nNO SE PIERDEN CRÉDITOS NI MEJORAS" if message == "EXPEDICIÓN ABANDONADA" else ""
+		result_message = "%s · %s%s%s%s%s%s\n%s\n%s\n%s" % [message, loss_summary, abandonment_report, streak_report, cycle_report, diversity_lost_report, missed_bonus_report, salvage_report, contract_report, run_report]
 		if not _save_progress():
 			result_message += "\nNo se pudo guardar el progreso."
 	_refresh_hud()
@@ -1364,7 +1409,13 @@ func _refresh_hud() -> void:
 				extraction_rate = roundi(float(successful_extractions) / float(total_expeditions) * 100.0)
 			status_label.text = "●  CRÉDITOS  %d\nMEJOR BOTÍN  %d\nSALIDAS %d · ÉXITO %d%%\nPERDIDAS %d · ABANDONOS %d · CARGA PERDIDA %d CR.\nBONUS %d · RACHA %d · RÉCORD %d\nCICLO %d/%d · ASEGURADOS %d/%d · OFERTA %d/%d · COMPLETADOS %d\nRÉCORD RÁPIDO %s\n%s" % [credits, best_run_value, total_expeditions, extraction_rate, lost_expeditions, abandoned_expeditions, total_lost_cargo_value, contract_bonuses_collected, current_extraction_streak, best_extraction_streak, contract_cycle_position, CONTRACTS_PER_CYCLE, _secured_contract_count(), CONTRACTS_PER_CYCLE, selected_contract_offer_index + 1, offer_count, completed_contract_cycles, fastest_display, _best_runs_text()]
 			status_label.text += "\nPIEZAS · TURQUESA %d · ÁMBAR %d · CORAL %d" % [collected_salvage_by_kind[ScrapPickup.Kind.TURQUOISE], collected_salvage_by_kind[ScrapPickup.Kind.AMBER], collected_salvage_by_kind[ScrapPickup.Kind.CORAL]]
-			status_label.text += "\nKITS USADOS %d · IMPACTOS %d" % [total_repair_kits_used, total_impacts_taken]
+			if total_repair_kits_used > 0 or total_impacts_taken > 0 or total_successful_evasions > 0:
+				status_label.text += "\nKITS %d · IMPACTOS %d · ESQUIVAS %d" % [total_repair_kits_used, total_impacts_taken, total_successful_evasions]
+			if total_impacts_taken > 0:
+				var impact_source_summary := "IMPACTOS · MINA %d · DRON %d" % [total_mine_impacts_taken, total_drone_impacts_taken]
+				if total_unclassified_impacts_taken > 0:
+					impact_source_summary += " · SIN DESGLOSE %d" % total_unclassified_impacts_taken
+				status_label.text += "\n%s" % impact_source_summary
 			status_label.text += "\n%s" % _contract_cycle_checklist_text()
 			status_label.text += "\n✓ ASEGURADO · ▶ ACTIVO · ★ EXTRAER · × FALLIDO · — PENDIENTE"
 			status_label.text += "\nMUESTRA 3 TIPOS +12 · CICLO +35 CR."
@@ -1409,6 +1460,8 @@ func _refresh_hud() -> void:
 				status_label.text += "\n%s" % projected_bonus_sources
 			status_label.text += "\n%s" % _salvage_diversity_guidance()
 			status_label.text += "\n%s" % _contract_cycle_checklist_text()
+			if successful_evasions_this_run > 0:
+				status_label.text += "\nEMBESTIDAS ESQUIVADAS %d" % successful_evasions_this_run
 			var cargo_fill := float(cargo_slots) / float(_cargo_capacity())
 			var nearest_mine := hazard_field.nearest_mine_to(player.global_position)
 			var mine_distance := INF
@@ -1432,17 +1485,25 @@ func _refresh_hud() -> void:
 			var drone_entry_countdown := _drone_entry_countdown_seconds()
 			if drone_entry_countdown >= 0:
 				status_label.text += "\nRADAR · DRON ENTRA EN %d S" % drone_entry_countdown
+			var drone_windup_countdown := drone.windup_countdown()
+			if drone_windup_countdown >= 0.0:
+				var drone_attack_label := "TE ANTICIPA" if drone.windup_is_intercepting() else "FIJA TU POSICIÓN"
+				status_label.text += "\nDRON · %s · IMPACTO EN %0.1f S" % [drone_attack_label, drone_windup_countdown]
+			var drone_recovery_countdown := drone.recovery_countdown()
+			if drone_recovery_countdown >= 0.0:
+				status_label.text += "\nDRON EN RECUPERACIÓN · REATAQUE EN %0.1f S" % drone_recovery_countdown
 			var fast_contract_urgent := (
 				contract_type == ContractType.FAST_EXTRACTION
 				and elapsed_time >= CONTRACT_FAST_TIME_TARGET - CONTRACT_FAST_WARNING_LEAD
 			)
 			var drone_entry_urgent := drone_entry_countdown >= 0 and drone_entry_countdown <= 3
+			var drone_attack_urgent := drone_windup_countdown >= 0.0
 			var clean_contract_failed := contract_type == ContractType.CLEAN_EXTRACTION and damage_taken_this_run > 0
-			if remaining_time <= 20.0 or hull <= 1 or cargo_fill >= 1.0 or mine_distance <= MINE_CRITICAL_DISTANCE or fast_contract_urgent or drone_entry_urgent or clean_contract_failed:
+			if remaining_time <= 20.0 or hull <= 1 or cargo_fill >= 1.0 or mine_distance <= MINE_CRITICAL_DISTANCE or fast_contract_urgent or drone_entry_urgent or drone_attack_urgent or clean_contract_failed:
 				status_label.add_theme_color_override("font_color", Color("f08268"))
 			elif hull_fill <= 0.5 or cargo_fill >= 0.75 or mine_distance <= _mine_warning_distance():
 				status_label.add_theme_color_override("font_color", Color("f2bb5d"))
-			var navigation_critical := remaining_time <= 20.0 or hull <= 1 or cargo_fill >= 1.0 or mine_distance <= MINE_CRITICAL_DISTANCE or fast_contract_urgent or drone_entry_urgent or clean_contract_failed
+			var navigation_critical := remaining_time <= 20.0 or hull <= 1 or cargo_fill >= 1.0 or mine_distance <= MINE_CRITICAL_DISTANCE or fast_contract_urgent or drone_entry_urgent or drone_attack_urgent or clean_contract_failed
 			var navigation_warning := hull_fill <= 0.5 or cargo_fill >= 0.75 or mine_distance <= _mine_warning_distance()
 			if navigation_critical:
 				subtitle_label.add_theme_color_override("font_color", Color("f08268"))
@@ -1450,7 +1511,7 @@ func _refresh_hud() -> void:
 				subtitle_label.add_theme_color_override("font_color", Color("f2bb5d"))
 			elif _contract_is_complete():
 				subtitle_label.add_theme_color_override("font_color", Color("edbd65"))
-			var boost_status := "LISTO" if player.boost_cooldown_remaining <= 0.0 else "%0.1f s" % maxf(0.1, player.boost_cooldown_remaining)
+			var boost_status := "ESQUIVA %0.1f s" % boost_evasion_remaining if boost_evasion_remaining > 0.0 else ("LISTO" if player.boost_cooldown_remaining <= 0.0 else "RECARGA %0.1f s" % maxf(0.1, player.boost_cooldown_remaining))
 			var expedition_shake_status := "SÍ" if camera_shake_enabled else "NO"
 			var expedition_sound_status := _sound_output_status()
 			var expedition_hint := "MINAS Y DRON DAÑAN EL CASCO"
@@ -1483,6 +1544,9 @@ func _refresh_hud() -> void:
 			var paused_beacon_guidance := _beacon_guidance()
 			var paused_drone_entry_seconds := _drone_entry_countdown_seconds()
 			var paused_drone_countdown := "RADAR · DRON ENTRA EN %d S" % paused_drone_entry_seconds if paused_drone_entry_seconds >= 0 else ""
+			var paused_drone_windup_countdown := drone.windup_countdown()
+			var paused_drone_recovery_countdown := drone.recovery_countdown()
+			var paused_drone_attack_urgent := paused_drone_windup_countdown >= 0.0
 			var paused_hull_fill := float(hull) / float(_max_hull())
 			var paused_cargo_fill := float(cargo_slots) / float(_cargo_capacity())
 			var paused_fast_contract_urgent := (
@@ -1491,7 +1555,7 @@ func _refresh_hud() -> void:
 			)
 			var paused_drone_entry_urgent := paused_drone_entry_seconds >= 0 and paused_drone_entry_seconds <= 3
 			var paused_clean_contract_failed := contract_type == ContractType.CLEAN_EXTRACTION and damage_taken_this_run > 0
-			if remaining_time <= 20.0 or hull <= 1 or paused_cargo_fill >= 1.0 or paused_mine_distance <= MINE_CRITICAL_DISTANCE or paused_fast_contract_urgent or paused_drone_entry_urgent or paused_clean_contract_failed:
+			if remaining_time <= 20.0 or hull <= 1 or paused_cargo_fill >= 1.0 or paused_mine_distance <= MINE_CRITICAL_DISTANCE or paused_fast_contract_urgent or paused_drone_entry_urgent or paused_drone_attack_urgent or paused_clean_contract_failed:
 				status_label.add_theme_color_override("font_color", Color("f08268"))
 			elif paused_hull_fill <= 0.5 or paused_cargo_fill >= 0.75 or paused_mine_distance <= _mine_warning_distance():
 				status_label.add_theme_color_override("font_color", Color("f2bb5d"))
@@ -1500,6 +1564,13 @@ func _refresh_hud() -> void:
 				status_label.text += "\nVALOR EN CAMPO · %d CR." % paused_field_salvage_value
 			if not paused_drone_countdown.is_empty():
 				status_label.text += "\n%s" % paused_drone_countdown
+			if paused_drone_windup_countdown >= 0.0:
+				var paused_attack_label := "TE ANTICIPA" if drone.windup_is_intercepting() else "FIJA TU POSICIÓN"
+				status_label.text += "\nDRON · %s · IMPACTO EN %0.1f S" % [paused_attack_label, paused_drone_windup_countdown]
+			if paused_drone_recovery_countdown >= 0.0:
+				status_label.text += "\nDRON EN RECUPERACIÓN · REATAQUE EN %0.1f S" % paused_drone_recovery_countdown
+			if successful_evasions_this_run > 0:
+				status_label.text += "\nEMBESTIDAS ESQUIVADAS %d" % successful_evasions_this_run
 			var paused_bonus_sources := _projected_extraction_bonus_text()
 			if not paused_bonus_sources.is_empty():
 				status_label.text += "\n%s" % paused_bonus_sources
@@ -1514,12 +1585,14 @@ func _refresh_hud() -> void:
 					pause_heading += " · CAMPO %d CR." % paused_field_salvage_value
 				if paused_drone_entry_seconds >= 0:
 					pause_heading += " · DRON ENTRA EN %d S" % paused_drone_entry_seconds
+				if paused_drone_attack_urgent:
+					pause_heading += " · IMPACTO EN %0.1f S" % paused_drone_windup_countdown
 			var abandon_hint := "B / RETROCESO: ABANDONAR · PULSA DOS VECES SEGUIDAS"
 			if abandon_confirmation_pending:
-				abandon_hint = "B / RETROCESO OTRA VEZ: CONFIRMAR ABANDONO"
+				abandon_hint = "B / RETROCESO OTRA VEZ: CONFIRMAR · %d S" % ceili(abandon_confirmation_remaining)
 			pause_label.add_theme_color_override(
 				"font_color",
-				Color("f08268") if paused_drone_entry_urgent or abandon_confirmation_pending else Color("77d8d0")
+				Color("f08268") if paused_drone_entry_urgent or paused_drone_attack_urgent or abandon_confirmation_pending else Color("77d8d0")
 			)
 			pause_label.text = "%s\nESC / ENTER / START / A PARA REANUDAR\nF5 / R3: SACUDIDA %s\nF6 / L3: SONIDOS %s\nF7 / CRUCETA ←: BAJAR · F8 / CRUCETA →: SUBIR VOLUMEN %d%%\n%s\n%s" % [pause_heading, shake_status, sound_status, sound_volume_percent, abandon_hint, ScrapPickup.diversity_checklist(salvaged_by_kind)]
 			controls_label.text = "[ESC / ENTER / START / A] REANUDAR · [F5 / R3] SACUDIDA %s · [F6 / L3] SONIDOS %s · [F7 / CRUCETA ←] BAJAR / [F8 / CRUCETA →] SUBIR VOLUMEN %d%% · [F11] PANTALLA\n%s" % [shake_status, sound_status, sound_volume_percent, toast if toast_time > 0.0 else ""]
@@ -1781,6 +1854,16 @@ func _load_progress() -> void:
 	best_extraction_streak = maxi(current_extraction_streak, maxi(0, int(data.get("best_extraction_streak", 0))))
 	total_lost_cargo_value = maxi(0, int(data.get("total_lost_cargo_value", 0)))
 	total_impacts_taken = maxi(0, int(data.get("total_impacts_taken", 0)))
+	if data.has("total_mine_impacts_taken") and data.has("total_drone_impacts_taken"):
+		total_mine_impacts_taken = maxi(0, int(data.get("total_mine_impacts_taken", 0)))
+		total_drone_impacts_taken = maxi(0, int(data.get("total_drone_impacts_taken", 0)))
+		total_unclassified_impacts_taken = maxi(
+			0,
+			int(data.get("total_unclassified_impacts_taken", total_impacts_taken - total_mine_impacts_taken - total_drone_impacts_taken))
+		)
+	else:
+		total_unclassified_impacts_taken = total_impacts_taken
+	total_successful_evasions = maxi(0, int(data.get("total_successful_evasions", 0)))
 	fastest_extraction_time = maxf(0.0, float(data.get("fastest_extraction_time", 0.0)))
 	total_repair_kits_used = maxi(0, int(data.get("total_repair_kits_used", 0)))
 	collected_salvage_by_kind = [0, 0, 0]
@@ -1859,6 +1942,10 @@ func _save_progress() -> bool:
 		"lost_expeditions": lost_expeditions,
 		"abandoned_expeditions": abandoned_expeditions,
 		"total_impacts_taken": total_impacts_taken,
+		"total_mine_impacts_taken": total_mine_impacts_taken,
+		"total_drone_impacts_taken": total_drone_impacts_taken,
+		"total_unclassified_impacts_taken": total_unclassified_impacts_taken,
+		"total_successful_evasions": total_successful_evasions,
 		"contract_bonuses_collected": contract_bonuses_collected,
 		"completed_contract_cycles": completed_contract_cycles,
 		"current_extraction_streak": current_extraction_streak,
@@ -1955,12 +2042,23 @@ func _is_progress_data_valid(data: Variant) -> bool:
 		var value: Variant = data[field]
 		if not _is_integer_progress_number(value):
 			return false
-	var optional_integer_fields: Array[String] = ["total_lost_cargo_value", "total_impacts_taken", "total_repair_kits_used", "scanner_level", "capacitor_level", "last_contract_type", "selected_contract_offer_index", "contract_bonuses_collected", "completed_contract_cycles", "current_extraction_streak", "best_extraction_streak", "sound_volume_percent", "abandoned_expeditions"]
+	var optional_integer_fields: Array[String] = ["total_lost_cargo_value", "total_impacts_taken", "total_mine_impacts_taken", "total_drone_impacts_taken", "total_unclassified_impacts_taken", "total_successful_evasions", "total_repair_kits_used", "scanner_level", "capacitor_level", "last_contract_type", "selected_contract_offer_index", "contract_bonuses_collected", "completed_contract_cycles", "current_extraction_streak", "best_extraction_streak", "sound_volume_percent", "abandoned_expeditions"]
 	for field in optional_integer_fields:
 		if not data.has(field):
 			continue
 		var optional_number: Variant = data[field]
 		if not _is_integer_progress_number(optional_number):
+			return false
+	var has_mine_impact_total := data.has("total_mine_impacts_taken")
+	var has_drone_impact_total := data.has("total_drone_impacts_taken")
+	var has_unclassified_impact_total := data.has("total_unclassified_impacts_taken")
+	if has_mine_impact_total or has_drone_impact_total or has_unclassified_impact_total:
+		if not has_mine_impact_total or not has_drone_impact_total or not data.has("total_impacts_taken"):
+			return false
+		var impact_source_total := int(data["total_mine_impacts_taken"]) + int(data["total_drone_impacts_taken"])
+		if has_unclassified_impact_total:
+			impact_source_total += int(data["total_unclassified_impacts_taken"])
+		if impact_source_total != int(data["total_impacts_taken"]):
 			return false
 	if data.has("fastest_extraction_time") and not _is_finite_progress_number(data["fastest_extraction_time"]):
 		return false

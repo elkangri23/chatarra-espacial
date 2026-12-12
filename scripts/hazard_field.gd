@@ -36,20 +36,24 @@ func reset_for_expedition(beacons: Array[ExtractionBeacon]) -> void:
 	var candidates: Array = MINE_CANDIDATES.duplicate()
 	candidates.shuffle()
 	var selected: Array[Vector2] = []
-	for candidate_value in candidates:
-		var candidate: Vector2 = candidate_value
-		if _is_too_close_to_beacon(candidate, beacons):
-			continue
-		var has_nearby_mine := false
-		for chosen_position in selected:
-			if candidate.distance_to(chosen_position) < MIN_MINE_SPACING:
-				has_nearby_mine = true
-				break
-		if has_nearby_mine:
-			continue
-		selected.append(candidate)
-		if selected.size() == _mines.size():
+	while selected.size() < _mines.size():
+		var best_position := Vector2.ZERO
+		var best_spacing := -1.0
+		for candidate_value in candidates:
+			var candidate: Vector2 = candidate_value
+			if selected.has(candidate) or _is_too_close_to_beacon(candidate, beacons):
+				continue
+			var nearest_selected_distance := INF
+			for chosen_position in selected:
+				nearest_selected_distance = minf(nearest_selected_distance, candidate.distance_to(chosen_position))
+			if not selected.is_empty() and nearest_selected_distance < MIN_MINE_SPACING:
+				continue
+			if nearest_selected_distance > best_spacing:
+				best_position = candidate
+				best_spacing = nearest_selected_distance
+		if best_spacing < 0.0:
 			break
+		selected.append(best_position)
 
 	if selected.size() < _mines.size():
 		while selected.size() < _mines.size():

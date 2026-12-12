@@ -67,13 +67,21 @@ func _select_farthest_positions(positions: Array[Vector2], count: int, beacons: 
 	while selected.size() < target_count:
 		var farthest_position := Vector2.ZERO
 		var farthest_distance := -1.0
+		var farthest_spacing := -1.0
 		for candidate in positions:
 			if selected.has(candidate):
 				continue
 			var distance := _nearest_beacon_distance(candidate, beacons)
-			if distance > farthest_distance:
+			var nearest_selected_distance := INF
+			for chosen_position in selected:
+				nearest_selected_distance = minf(nearest_selected_distance, candidate.distance_to(chosen_position))
+			var is_equally_far := absf(distance - farthest_distance) <= 0.001
+			var is_farther := distance > farthest_distance + 0.001
+			var is_equally_far_but_spread := is_equally_far and nearest_selected_distance > farthest_spacing
+			if is_farther or is_equally_far_but_spread:
 				farthest_position = candidate
 				farthest_distance = distance
+				farthest_spacing = nearest_selected_distance
 		if farthest_distance < 0.0:
 			break
 		selected.append(farthest_position)
@@ -82,24 +90,44 @@ func _select_farthest_positions(positions: Array[Vector2], count: int, beacons: 
 
 func _select_spawn_positions(candidates: Array[Vector2], count: int, mine_positions: Array[Vector2]) -> Array[Vector2]:
 	var selected: Array[Vector2] = []
+	var safe_candidates: Array[Vector2] = []
 	for candidate in candidates:
-		if _nearest_mine_distance(candidate, mine_positions) < MIN_MINE_CLEARANCE:
-			continue
-		selected.append(candidate)
-		if selected.size() == count:
-			return selected
+		if _nearest_mine_distance(candidate, mine_positions) >= MIN_MINE_CLEARANCE:
+			safe_candidates.append(candidate)
+	while not safe_candidates.is_empty() and selected.size() < count:
+		var best_candidate_index := 0
+		var best_spacing := -1.0
+		for candidate_index in safe_candidates.size():
+			var candidate_spacing := INF
+			for chosen_position in selected:
+				candidate_spacing = minf(candidate_spacing, safe_candidates[candidate_index].distance_to(chosen_position))
+			if candidate_spacing > best_spacing:
+				best_candidate_index = candidate_index
+				best_spacing = candidate_spacing
+		selected.append(safe_candidates[best_candidate_index])
+		safe_candidates.remove_at(best_candidate_index)
+	if selected.size() == count:
+		return selected
 
 	while selected.size() < count:
 		var best_position := Vector2.ZERO
-		var best_clearance := -1.0
+		var best_mine_clearance := -1.0
+		var best_pickup_spacing := -1.0
 		for candidate in candidates:
 			if selected.has(candidate):
 				continue
-			var clearance := _nearest_mine_distance(candidate, mine_positions)
-			if clearance > best_clearance:
-				best_clearance = clearance
+			var mine_clearance := _nearest_mine_distance(candidate, mine_positions)
+			var pickup_spacing := INF
+			for chosen_position in selected:
+				pickup_spacing = minf(pickup_spacing, candidate.distance_to(chosen_position))
+			var is_safer := mine_clearance > best_mine_clearance + 0.001
+			var is_equally_safe := mine_clearance == best_mine_clearance or absf(mine_clearance - best_mine_clearance) <= 0.001
+			var is_equally_safe_but_spread := is_equally_safe and pickup_spacing > best_pickup_spacing
+			if is_safer or is_equally_safe_but_spread:
 				best_position = candidate
-		if best_clearance < 0.0:
+				best_mine_clearance = mine_clearance
+				best_pickup_spacing = pickup_spacing
+		if best_mine_clearance < 0.0:
 			break
 		selected.append(best_position)
 	return selected
@@ -135,6 +163,16 @@ func _ensure_minimum_salvage_value(target_value: int, beacons: Array[ExtractionB
 			if is_better_candidate:
 				candidate_index = index
 				candidate_distance = distance
+		if candidate_index < 0:
+			for index in _active_pickups.size():
+				var repair_pickup := _active_pickups[index]
+				if repair_pickup.kind != ScrapPickup.Kind.REPAIR:
+					continue
+				var repair_distance := _nearest_beacon_distance(repair_pickup.global_position, beacons)
+				var is_better_repair := repair_distance > candidate_distance if prefer_deep else repair_distance < candidate_distance
+				if is_better_repair:
+					candidate_index = index
+					candidate_distance = repair_distance
 		if candidate_index < 0:
 			break
 		var upgraded_pickup := _active_pickups[candidate_index]

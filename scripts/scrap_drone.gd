@@ -3,6 +3,7 @@ extends Node2D
 
 signal windup_started(intercepting: bool)
 signal player_hit(direction: Vector2)
+signal attack_missed(intercepting: bool)
 
 enum Mode { APPROACH, WINDUP, DASH, RECOVER }
 enum AttackType { DIRECT, INTERCEPT }
@@ -19,8 +20,9 @@ const WINDUP_DURATION := 0.72
 const DASH_DURATION := 0.48
 const DASH_SPEED := 390.0
 const DASH_HIT_RADIUS := 30.0
+const ATTACK_START_DISTANCE := DASH_SPEED * DASH_DURATION + DASH_HIT_RADIUS - 8.0
 const RECOVER_DURATION := 1.15
-const INTERCEPT_LEAD_TIME := 0.32
+const INTERCEPT_LEAD_TIME := WINDUP_DURATION + DASH_DURATION * 0.5
 
 var active := false
 var _simulation_enabled := false
@@ -70,6 +72,22 @@ func set_simulation_enabled(enabled: bool) -> void:
 	_simulation_enabled = enabled and active
 
 
+func windup_countdown() -> float:
+	if not active or _mode != Mode.WINDUP:
+		return -1.0
+	return maxf(0.0, _mode_time)
+
+
+func windup_is_intercepting() -> bool:
+	return active and _mode == Mode.WINDUP and _attack_type == AttackType.INTERCEPT
+
+
+func recovery_countdown() -> float:
+	if not active or _mode != Mode.RECOVER:
+		return -1.0
+	return maxf(0.0, _mode_time)
+
+
 func _farthest_entry_point(target_position: Vector2) -> Vector2:
 	var farthest_point: Vector2 = ENTRY_POINTS[0]
 	var farthest_distance := target_position.distance_to(farthest_point)
@@ -94,7 +112,7 @@ func _process(delta: float) -> void:
 			if to_target.length() > 0.0:
 				rotation = to_target.angle() + PI / 2.0
 				position += to_target.normalized() * APPROACH_SPEED * delta
-			if to_target.length() <= 240.0:
+			if to_target.length() <= ATTACK_START_DISTANCE:
 				_mode = Mode.WINDUP
 				_mode_time = WINDUP_DURATION
 				_target_position = _target.global_position
@@ -136,6 +154,8 @@ func _process(delta: float) -> void:
 				_hit_this_dash = true
 				player_hit.emit(impact_direction)
 			if _mode_time <= 0.0:
+				if not _hit_this_dash:
+					attack_missed.emit(_attack_type == AttackType.INTERCEPT)
 				_mode = Mode.RECOVER
 				_mode_time = RECOVER_DURATION
 		Mode.RECOVER:
