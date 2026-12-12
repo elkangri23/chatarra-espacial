@@ -50,6 +50,10 @@ func set_sound_enabled(enabled: bool) -> void:
 		boost_sfx.stop()
 
 
+func set_sound_volume(volume_db: float) -> void:
+	boost_sfx.volume_db = volume_db
+
+
 func _physics_process(delta: float) -> void:
 	if not controls_enabled:
 		velocity = Vector2.ZERO

@@ -21,6 +21,8 @@ const CONTRACT_STANDARD_REWARD := 18
 const CONTRACT_FAST_REWARD := 28
 const CONTRACT_CYCLE_REWARD := 35
 const SALVAGE_DIVERSITY_REWARD := 12
+const MIN_WINDOW_SIZE := Vector2i(1024, 576)
+const BASE_SOUND_VOLUME_DB := -8.0
 const CONTRACT_SHORT_LABELS := ["ÁMB", "CARGA", "LIMPIO", "RÁPIDO", "CORAL"]
 const SFX_COLLECT := preload("res://assets/audio/collect.wav")
 const SFX_IMPACT := preload("res://assets/audio/impact.wav")
@@ -111,6 +113,8 @@ var fast_contract_warning_sent := false
 var fast_contract_failure_notified := false
 var camera_shake_enabled := true
 var sound_effects_enabled := true
+var sound_volume_percent := 100
+var fullscreen_enabled := false
 var toast := ""
 var toast_time := 0.0
 var toast_priority := TOAST_PRIORITY_INFO
@@ -123,6 +127,7 @@ var camera_shake_strength := 0.0
 
 
 func _ready() -> void:
+	get_window().min_size = MIN_WINDOW_SIZE
 	_configure_pause_modes()
 	GameInputBindings.configure_defaults()
 	visual_random.randomize()
@@ -137,6 +142,7 @@ func _ready() -> void:
 	selected_contract_offer_index = clampi(selected_contract_offer_index, 0, _contract_offer_count() - 1)
 	_apply_upgrades()
 	player.set_sound_enabled(sound_effects_enabled)
+	_apply_sound_volume()
 	drone.windup_started.connect(_on_drone_windup_started)
 	drone.player_hit.connect(_on_drone_player_hit)
 	player.boost_started.connect(_on_player_boost_started)
@@ -238,6 +244,9 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.echo:
 		return
+	if event.is_action_pressed("game_toggle_fullscreen"):
+		_toggle_fullscreen()
+		return
 	if state == GameState.BASE:
 		if event.is_action_pressed("game_start") or event.is_action_pressed("game_confirm"):
 			_start_expedition()
@@ -245,6 +254,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_toggle_camera_shake()
 		elif event.is_action_pressed("game_toggle_sound"):
 			_toggle_sound_effects()
+		elif event.is_action_pressed("game_volume_down"):
+			_adjust_sound_volume(-10)
+		elif event.is_action_pressed("game_volume_up"):
+			_adjust_sound_volume(10)
 		elif event.is_action_pressed("game_buy_capacity"):
 			_buy_upgrade("capacity")
 		elif event.is_action_pressed("game_buy_engine"):
@@ -271,10 +284,20 @@ func _unhandled_input(event: InputEvent) -> void:
 			_toggle_camera_shake()
 		elif event.is_action_pressed("game_toggle_sound"):
 			_toggle_sound_effects()
+		elif event.is_action_pressed("game_volume_down") or event.is_action_pressed("game_pause_volume_down"):
+			_adjust_sound_volume(-10)
+		elif event.is_action_pressed("game_volume_up") or event.is_action_pressed("game_pause_volume_up"):
+			_adjust_sound_volume(10)
 		elif event.is_action_pressed("game_confirm") or event.is_action_pressed("game_start") or event.is_action_pressed("game_pause"):
 			_resume_expedition()
 	elif state == GameState.RESULTS:
-		if event.is_action_pressed("game_confirm") or event.is_action_pressed("game_start"):
+		if event.is_action_pressed("game_toggle_sound"):
+			_toggle_sound_effects()
+		elif event.is_action_pressed("game_volume_down") or event.is_action_pressed("game_pause_volume_down"):
+			_adjust_sound_volume(-10)
+		elif event.is_action_pressed("game_volume_up") or event.is_action_pressed("game_pause_volume_up"):
+			_adjust_sound_volume(10)
+		elif event.is_action_pressed("game_confirm") or event.is_action_pressed("game_start") or event.is_action_pressed("game_pause"):
 			_return_to_base()
 
 
@@ -519,18 +542,17 @@ func _on_player_boost_started() -> void:
 
 
 func _on_player_boost_ready() -> void:
-	if state != GameState.EXPEDITION or not sound_effects_enabled or sfx_player.playing:
+	if state != GameState.EXPEDITION or not sound_effects_enabled:
 		return
-	_play_sfx(SFX_COLLECT, 1.65)
+	_play_sfx(SFX_COLLECT, 1.65, TOAST_PRIORITY_BRIEFING)
 
 
 func _on_beacon_entered_range(beacon: ExtractionBeacon) -> void:
 	if state != GameState.EXPEDITION or cargo_value <= 0:
 		return
 	beacon.play_extraction_pulse()
-	_set_toast("BALIZA · E / A PARA ASEGURAR %d CR." % _projected_extraction_value(), TOAST_PRIORITY_INFO)
-	if not sfx_player.playing:
-		_play_sfx(SFX_COLLECT, 1.12)
+	_set_toast("BALIZA · E / A PARA ASEGURAR %d CR." % _projected_extraction_value(), TOAST_PRIORITY_CONTRACT)
+	_play_sfx(SFX_COLLECT, 1.12, TOAST_PRIORITY_CONTRACT)
 
 
 func _start_camera_shake(strength: float) -> void:
@@ -1083,12 +1105,33 @@ func _nearest_blocked_contract_target() -> ScrapPickup:
 		ContractType.FAST_EXTRACTION:
 			if elapsed_time > CONTRACT_FAST_TIME_TARGET:
 				return null
-	if required_kind >= 0 and loot_field.nearest_fitting_salvage(player.global_position, free_cargo_slots, required_kind) != null:
+	if loot_field.nearest_fitting_salvage(player.global_position, free_cargo_slots, required_kind) != null:
 		return null
 	var target := loot_field.nearest_pickup(required_kind, player.global_position) if required_kind >= 0 else loot_field.nearest_salvage(player.global_position)
 	if target != null and target.get_cargo_size() > free_cargo_slots:
 		return target
 	return null
+
+
+func _nearest_blocked_diversity_target() -> ScrapPickup:
+	var free_cargo_slots := _cargo_capacity() - cargo_slots
+	if free_cargo_slots <= 0 or _salvage_diversity_bonus() > 0:
+		return null
+	var nearest_target: ScrapPickup
+	var nearest_distance_squared := INF
+	for kind in range(ScrapPickup.Kind.REPAIR):
+		if salvaged_by_kind[kind] > 0:
+			continue
+		if loot_field.nearest_fitting_salvage(player.global_position, free_cargo_slots, kind) != null:
+			continue
+		var candidate := loot_field.nearest_pickup(kind, player.global_position)
+		if candidate == null or candidate.get_cargo_size() <= free_cargo_slots:
+			continue
+		var distance_squared := player.global_position.distance_squared_to(candidate.global_position)
+		if distance_squared < nearest_distance_squared:
+			nearest_target = candidate
+			nearest_distance_squared = distance_squared
+	return nearest_target
 
 
 func _nearest_fitting_salvage_guidance() -> String:
@@ -1225,7 +1268,11 @@ func _refresh_hud() -> void:
 	if expedition_active and cargo_contract_active and not _contract_is_complete():
 		cargo_guidance_target = _nearest_fitting_salvage_target()
 	loot_field.set_cargo_guidance_target(cargo_guidance_target)
-	var cargo_blocked_target := _nearest_blocked_contract_target() if expedition_active and cargo_guidance_target == null else null
+	var cargo_blocked_target: ScrapPickup
+	if expedition_active:
+		cargo_blocked_target = _nearest_blocked_contract_target()
+		if cargo_blocked_target == null:
+			cargo_blocked_target = _nearest_blocked_diversity_target()
 	loot_field.set_cargo_blocked_target(cargo_blocked_target)
 	match state:
 		GameState.BASE:
@@ -1250,9 +1297,14 @@ func _refresh_hud() -> void:
 			var offer_selection_hint := "[Q/E / ←/→] ELEGIR OFERTA" if offer_count > 1 else "OFERTA ÚNICA · ÚLTIMA DEL CICLO"
 			if offer_count == 1 and _secured_contract_count() == CONTRACTS_PER_CYCLE - 1:
 				offer_selection_hint = "OFERTA FINAL · +35 CR. AL CUMPLIR Y EXTRAER"
-			controls_label.text = "[ENTER / A] INICIAR · %s\n[1 / X] BODEGA +6 / +1 SEÑAL · NIV %d/2 · %s   [2 / Y] MOTOR +45 VEL. / +110 ACEL. · NIV %d/2 · %s\n[3 / B] BATERÍA +20 s · NIV %d/2 · %s   [4 / LB] BLINDAJE +1 · NIV %d/2 · %s\n[5 / ↑] ESCÁNER +40 u. · NIV %d/2 · %s   [6 / ↓] CONDENSADOR −0,3 s · NIV %d/2 · %s\n[F5 / R3] SACUDIDA %s · [F6 / L3] SONIDO %s\n%s" % [offer_selection_hint, capacity_level, _upgrade_price("capacity", capacity_level), engine_level, _upgrade_price("engine", engine_level), battery_level, _upgrade_price("battery", battery_level), armor_level, _upgrade_price("armor", armor_level), scanner_level, _upgrade_price("scanner", scanner_level), capacitor_level, _upgrade_price("capacitor", capacitor_level), shake_status, sound_status, toast if toast_time > 0.0 else ""]
+			controls_label.text = "[ENTER / A] INICIAR · %s\n[1 / X] BODEGA +6 / +1 SEÑAL · NIV %d/2 · %s   [2 / Y] MOTOR +45 VEL. / +110 ACEL. · NIV %d/2 · %s\n[3 / B] BATERÍA +20 s · NIV %d/2 · %s   [4 / LB] BLINDAJE +1 · NIV %d/2 · %s\n[5 / ↑] ESCÁNER +40 u. · NIV %d/2 · %s   [6 / ↓] CONDENSADOR −0,3 s · NIV %d/2 · %s\n[F5 / R3] SACUDIDA %s · [F6 / L3] SONIDO %s · [F7/F8] VOLUMEN %d%% · [F11] PANTALLA\n%s" % [offer_selection_hint, capacity_level, _upgrade_price("capacity", capacity_level), engine_level, _upgrade_price("engine", engine_level), battery_level, _upgrade_price("battery", battery_level), armor_level, _upgrade_price("armor", armor_level), scanner_level, _upgrade_price("scanner", scanner_level), capacitor_level, _upgrade_price("capacitor", capacitor_level), shake_status, sound_status, sound_volume_percent, toast if toast_time > 0.0 else ""]
 		GameState.EXPEDITION:
-			subtitle_label.text = _beacon_guidance()
+			var contract_marker := ""
+			if _contract_is_complete():
+				contract_marker = "✓ "
+			elif (contract_type == ContractType.CLEAN_EXTRACTION and damage_taken_this_run > 0) or (contract_type == ContractType.FAST_EXTRACTION and elapsed_time > CONTRACT_FAST_TIME_TARGET):
+				contract_marker = "× "
+			subtitle_label.text = contract_marker + _beacon_guidance()
 			var time_display := _format_time(remaining_time)
 			if remaining_time <= 20.0:
 				time_display = "⚠  " + time_display
@@ -1310,13 +1362,15 @@ func _refresh_hud() -> void:
 				subtitle_label.add_theme_color_override("font_color", Color("f08268"))
 			elif navigation_warning:
 				subtitle_label.add_theme_color_override("font_color", Color("f2bb5d"))
+			elif _contract_is_complete():
+				subtitle_label.add_theme_color_override("font_color", Color("edbd65"))
 			var boost_status := "LISTO" if player.boost_cooldown_remaining <= 0.0 else "%0.1f s" % maxf(0.1, player.boost_cooldown_remaining)
 			var expedition_hint := "MINAS Y DRON DAÑAN EL CASCO"
 			if remaining_field_objects == 0:
 				expedition_hint = "CAMPO AGOTADO · NO QUEDAN RECOGIBLES"
 			if cargo_fill >= 1.0:
 				expedition_hint = "BODEGA LLENA · VUELVE A UNA BALIZA"
-			controls_label.text = "WASD / FLECHAS / STICK: MOVER    E / A: EXTRAER CON CARGA    ESC / START: PAUSA\nESPACIO / RB: IMPULSO-EVASIÓN %s\n%s\n%s\nA BORDO: %d cr. · REPARACIONES %d · %s · %s" % [boost_status, ScrapPickup.hud_legend(salvaged_by_kind), _contract_progress_text(), cargo_value, repair_kits_used, _extraction_streak_status(), toast if toast_time > 0.0 else expedition_hint]
+			controls_label.text = "WASD / FLECHAS / STICK: MOVER    E / A: EXTRAER CON CARGA    ESC / START: PAUSA · F11: PANTALLA\nESPACIO / RB: IMPULSO-EVASIÓN %s\n%s\n%s\nA BORDO: %d cr. · REPARACIONES %d · %s · %s" % [boost_status, ScrapPickup.hud_legend(salvaged_by_kind), _contract_progress_text(), cargo_value, repair_kits_used, _extraction_streak_status(), toast if toast_time > 0.0 else expedition_hint]
 		GameState.PAUSED:
 			subtitle_label.text = "EXPEDICIÓN EN PAUSA"
 			var paused_field_object_count := loot_field.active_pickup_count()
@@ -1351,14 +1405,16 @@ func _refresh_hud() -> void:
 			status_label.text = "⏸  %s · RIESGO %d CR.\n%s  ·  CASCO  %d/%d\n%s\n%s\n%s\n%s\n%s" % [_format_time(remaining_time), paused_projected_value, _cargo_status_text(), hull, _max_hull(), paused_pickup_status, _contract_pause_summary(), paused_payout_summary, paused_boost_status, paused_mine_summary]
 			status_label.text += "\n%s" % _contract_cycle_checklist_text()
 			var shake_status := "ACTIVA" if camera_shake_enabled else "DESACTIVADA"
-			var sound_status := "ACTIVOS" if sound_effects_enabled else "SILENCIADOS"
-			pause_label.text = "PAUSA\nESC / ENTER / START / A PARA REANUDAR\nF5 / R3: SACUDIDA %s\nF6 / L3: SONIDOS %s\n%s" % [shake_status, sound_status, ScrapPickup.diversity_checklist(salvaged_by_kind)]
-			controls_label.text = "[ESC / ENTER / START / A] REANUDAR · [F5 / R3] SACUDIDA %s · [F6 / L3] SONIDOS %s\n%s" % [shake_status, sound_status, toast if toast_time > 0.0 else ""]
+			var sound_status := _sound_output_status()
+			pause_label.text = "PAUSA\nESC / ENTER / START / A PARA REANUDAR\nF5 / R3: SACUDIDA %s\nF6 / L3: SONIDOS %s\nF7 / CRUCETA ←: BAJAR · F8 / CRUCETA →: SUBIR VOLUMEN %d%%\n%s" % [shake_status, sound_status, sound_volume_percent, ScrapPickup.diversity_checklist(salvaged_by_kind)]
+			controls_label.text = "[ESC / ENTER / START / A] REANUDAR · [F5 / R3] SACUDIDA %s · [F6 / L3] SONIDOS %s · [F7 / CRUCETA ←] BAJAR / [F8 / CRUCETA →] SUBIR VOLUMEN %d%% · [F11] PANTALLA\n%s" % [shake_status, sound_status, sound_volume_percent, toast if toast_time > 0.0 else ""]
 		GameState.RESULTS:
 			title_label.text = "RESULTADO DE EXPEDICIÓN"
-			subtitle_label.text = "SALIDAS %d · EXTRAÍDAS %d · PERDIDAS %d" % [total_expeditions, successful_extractions, lost_expeditions]
+			var display_mode_text := "PANTALLA COMPLETA" if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN else "VENTANA"
+			subtitle_label.text = "SALIDAS %d · EXTRAÍDAS %d · PERDIDAS %d · %s" % [total_expeditions, successful_extractions, lost_expeditions, display_mode_text]
 			status_label.text = "●  SALDO  %d CR.\nMEJOR BOTÍN  %d CR.\nEXTRACCIONES %d" % [credits, best_run_value, successful_extractions]
-			controls_label.text = "%s\n[ENTER / A] VOLVER A LA BASE" % result_message
+			var result_sound_status := _sound_output_status()
+			controls_label.text = "%s\n[F6 / L3] SONIDOS %s · [F7 / CRUCETA ←] BAJAR · [F8 / CRUCETA →] SUBIR VOLUMEN %d%% · [ENTER / A / ESC] VOLVER A LA BASE · [F11] PANTALLA" % [result_message, result_sound_status, sound_volume_percent]
 
 
 func _update_mine_warning(mine: MineHazard, current_level: int) -> void:
@@ -1392,12 +1448,71 @@ func _toggle_sound_effects() -> void:
 	sound_effects_enabled = not sound_effects_enabled
 	if not _save_progress():
 		sound_effects_enabled = previous_value
-		_set_toast("NO SE PUDO GUARDAR EL AJUSTE", TOAST_PRIORITY_CRITICAL)
+		if state == GameState.RESULTS:
+			result_message += "\nNO SE PUDO GUARDAR EL AJUSTE DE SONIDO"
+		else:
+			_set_toast("NO SE PUDO GUARDAR EL AJUSTE", TOAST_PRIORITY_CRITICAL)
 	else:
 		player.set_sound_enabled(sound_effects_enabled)
 		if not sound_effects_enabled:
 			sfx_player.stop()
-		_set_toast("SONIDOS %s" % ("ACTIVADOS" if sound_effects_enabled else "SILENCIADOS"))
+		var sound_message := "SILENCIADOS" if not sound_effects_enabled else ("ACTIVOS · VOLUMEN 0%" if sound_volume_percent == 0 else "ACTIVADOS")
+		_set_toast("SONIDOS %s" % sound_message)
+	_refresh_hud()
+
+
+func _sound_output_status() -> String:
+	if not sound_effects_enabled:
+		return "SILENCIADOS"
+	if sound_volume_percent == 0:
+		return "SIN VOLUMEN"
+	return "ACTIVOS"
+
+
+func _adjust_sound_volume(direction: int) -> void:
+	var previous_value := sound_volume_percent
+	sound_volume_percent = clampi(sound_volume_percent + direction, 0, 100)
+	if sound_volume_percent == previous_value:
+		_set_toast("VOLUMEN %s" % ("MÍNIMO" if direction < 0 else "MÁXIMO"))
+		_refresh_hud()
+		return
+	if not _save_progress():
+		sound_volume_percent = previous_value
+		if state == GameState.RESULTS:
+			result_message += "\nNO SE PUDO GUARDAR EL VOLUMEN"
+		else:
+			_set_toast("NO SE PUDO GUARDAR EL AJUSTE", TOAST_PRIORITY_CRITICAL)
+	else:
+		_apply_sound_volume()
+		if state != GameState.RESULTS:
+			_set_toast("VOLUMEN %d%%" % sound_volume_percent)
+		if state == GameState.BASE and sound_effects_enabled:
+			_play_sfx(SFX_COLLECT, 1.0, TOAST_PRIORITY_BRIEFING)
+	_refresh_hud()
+
+
+func _apply_sound_volume() -> void:
+	var volume_offset_db := linear_to_db(float(sound_volume_percent) / 100.0) if sound_volume_percent > 0 else -80.0
+	var volume_db := BASE_SOUND_VOLUME_DB + volume_offset_db
+	sfx_player.volume_db = volume_db
+	player.set_sound_volume(volume_db)
+
+
+func _toggle_fullscreen() -> void:
+	var was_fullscreen := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+	var previous_value := was_fullscreen
+	fullscreen_enabled = not was_fullscreen
+	if not _save_progress():
+		fullscreen_enabled = previous_value
+		if state == GameState.RESULTS:
+			result_message += "\nNO SE PUDO GUARDAR EL AJUSTE DE PANTALLA"
+		else:
+			_set_toast("NO SE PUDO GUARDAR EL AJUSTE", TOAST_PRIORITY_CRITICAL)
+	else:
+		var new_window_mode := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen_enabled else DisplayServer.WINDOW_MODE_WINDOWED
+		DisplayServer.window_set_mode(new_window_mode)
+		if state != GameState.RESULTS:
+			_set_toast("PANTALLA COMPLETA" if fullscreen_enabled else "MODO VENTANA")
 	_refresh_hud()
 
 
@@ -1553,6 +1668,11 @@ func _load_progress() -> void:
 			secured_contracts_this_cycle.append(int(saved_contract))
 	camera_shake_enabled = bool(data.get("camera_shake_enabled", true))
 	sound_effects_enabled = bool(data.get("sound_effects_enabled", true))
+	var saved_sound_volume := clampi(int(data.get("sound_volume_percent", 100)), 0, 100)
+	sound_volume_percent = roundi(float(saved_sound_volume) / 10.0) * 10
+	fullscreen_enabled = bool(data.get("fullscreen_enabled", false))
+	if fullscreen_enabled:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	var saved_best_runs: Variant = data.get("best_runs", [])
 	if saved_best_runs is Array:
 		for value in saved_best_runs:
@@ -1608,7 +1728,9 @@ func _save_progress() -> bool:
 		"best_runs": best_runs,
 		"fastest_extraction_time": fastest_extraction_time,
 		"camera_shake_enabled": camera_shake_enabled,
-		"sound_effects_enabled": sound_effects_enabled
+		"sound_effects_enabled": sound_effects_enabled,
+		"sound_volume_percent": sound_volume_percent,
+		"fullscreen_enabled": fullscreen_enabled
 	})
 	if not file.store_string(serialized):
 		file.close()
@@ -1680,14 +1802,14 @@ func _is_progress_data_valid(data: Variant) -> bool:
 		var value: Variant = data[field]
 		if not value is int and not value is float:
 			return false
-	var optional_numeric_fields: Array[String] = ["total_lost_cargo_value", "total_impacts_taken", "fastest_extraction_time", "total_repair_kits_used", "scanner_level", "capacitor_level", "last_contract_type", "selected_contract_offer_index", "contract_bonuses_collected", "completed_contract_cycles", "current_extraction_streak", "best_extraction_streak"]
+	var optional_numeric_fields: Array[String] = ["total_lost_cargo_value", "total_impacts_taken", "fastest_extraction_time", "total_repair_kits_used", "scanner_level", "capacitor_level", "last_contract_type", "selected_contract_offer_index", "contract_bonuses_collected", "completed_contract_cycles", "current_extraction_streak", "best_extraction_streak", "sound_volume_percent"]
 	for field in optional_numeric_fields:
 		if not data.has(field):
 			continue
 		var optional_number: Variant = data[field]
 		if not optional_number is int and not optional_number is float:
 			return false
-	var optional_boolean_fields: Array[String] = ["camera_shake_enabled", "sound_effects_enabled"]
+	var optional_boolean_fields: Array[String] = ["camera_shake_enabled", "sound_effects_enabled", "fullscreen_enabled"]
 	for field in optional_boolean_fields:
 		if data.has(field) and not data[field] is bool:
 			return false
