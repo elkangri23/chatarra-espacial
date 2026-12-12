@@ -4,9 +4,9 @@
 
 ## Resumen
 
-Chatarra Espacial es un juego arcade 2D local para un jugador, hecho con Godot 4.3+ y GDScript. El proyecto ya permite iniciar expediciones, recoger y extraer botín, fallar o abandonar una salida, comprar mejoras y continuar una campaña guardada. No es solo un prototipo de movimiento; el ciclo principal de juego está implementado.
+Chatarra Espacial es un juego arcade 2D local para un jugador, hecho con Godot 4.3+ y GDScript. El ciclo principal implementa base, expedición, extracción, resultados, mejoras y guardado local; se puede iniciar otra salida conservando el progreso.
 
-Esta revisión asume como objetivo una versión local de escritorio, en español, con una arena y expediciones repetibles. La plataforma exacta de exportación y si el juego tendrá un final de campaña siguen sin decidirse.
+El alcance tomado de la especificación original es una versión local de escritorio, en español, con una arena y expediciones repetibles. El bucle arcade no necesita una pantalla final de campaña: contratos, mejoras y récords sostienen la repetición. Multijugador, mapas proceduralmente complejos, narrativa extensa y publicación en tiendas se excluyeron deliberadamente.
 
 ## Hecho
 
@@ -40,6 +40,7 @@ Esta revisión asume como objetivo una versión local de escritorio, en español
 
 - Créditos, mejoras, contratos, récords, estadísticas de campaña y preferencias guardados localmente.
 - Guardado JSON con archivo temporal, validación y recuperación desde copia de respaldo; el récord nuevo de ritmo de recogida admite campañas guardadas anteriores.
+- Carga del proyecto en Godot 4.3 sin errores de parseo y arranque de la escena principal en modo headless durante tres frames.
 - HUD en vuelo y pausa con bodega, valor en riesgo, tipos de botín restantes, kits, objetivos, amenazas, dirección/distancia a la baliza y ritmo de recogida.
 - Resultados con carga utilizada, ritmo de créditos por minuto, impactos, esquivas, contrato y bonus cobrados o perdidos.
 - La base muestra los récords de botín, extracción rápida y ritmo de recogida.
@@ -49,17 +50,15 @@ Esta revisión asume como objetivo una versión local de escritorio, en español
 
 ### Prioridad alta
 
-1. **Jugar y ajustar el equilibrio.** Hacer varias expediciones con sondas nuevas y mejoradas. Revisar duración, capacidad, precios de mejoras, cantidad/valor de botín, frecuencia de reparación y presión de minas/dron. Usar el porcentaje de extracciones, carga por minuto, pérdidas e impactos ya registrados como señales; no cambiar cifras solo por intuición.
-2. **Pasada de validación funcional.** Comprobar el flujo completo: inicio, contratos, recogida, bodega llena, reparación, extracción, derrota por tiempo y por casco, abandono, pausa/foco de ventana, compras, guardado y recuperación, mando, ventana completa y proporciones de pantalla. El repositorio no contiene actualmente una suite de pruebas automatizadas y esta revisión no ejecutó el juego.
-3. **Cerrar el alcance del final.** La campaña puede repetir ciclos indefinidamente; no hay una pantalla final de victoria ni un objetivo de campaña que cierre la partida. Decidir si esa estructura arcade infinita es el diseño final o si hace falta una meta y un cierre.
-4. **Elegir y preparar la distribución.** El proyecto se abre desde Godot; no hay compilación distribuible ni `export_presets.cfg` versionado (está excluido por `.gitignore`). Elegir Windows u otras plataformas y generar/verificar las exportaciones con las plantillas correspondientes de Godot.
+1. **Jugar y ajustar el equilibrio.** Hacer varias expediciones con sondas nuevas y mejoradas. Revisar duración, capacidad, precios de mejoras, cantidad/valor de botín, frecuencia de reparación y presión de minas/dron. Usar el porcentaje de extracciones, carga por minuto, pérdidas e impactos ya registrados como señales; no cambiar cifras solo por intuición. Confirmar que contratos, mejoras y récords mantienen el incentivo de repetir.
+2. **Pasada de validación funcional.** Comprobar el flujo completo: inicio, contratos, recogida, bodega llena, reparación, extracción, derrota por tiempo y por casco, abandono, pausa/foco de ventana, compras, guardado y recuperación, mando, ventana completa y proporciones de pantalla. El repositorio no contiene actualmente una suite de pruebas automatizadas; solo se comprobó el parseo y el arranque headless, no los flujos interactivos.
+3. **Revisar la legibilidad del HUD.** Comprobar la interfaz en los tamaños mínimo y máximo previstos y en los estados con más información para asegurarse de que ningún texto quede cortado.
 
 ### Pulido según el objetivo de lanzamiento
 
 - Confirmar si el estilo geométrico dibujado en las escenas es el arte final. El repositorio incluye cinco efectos de sonido WAV y no contiene música de fondo.
 - Decidir si hacen falta reasignación de controles, opciones de accesibilidad o más idiomas; actualmente se usan asignaciones predefinidas y la interfaz está en español.
-- Añadir licencia del proyecto y créditos de recursos antes de distribuirlo públicamente; no hay un archivo `LICENSE` en el repositorio.
-- Revisar la interfaz en los tamaños mínimo y máximo previstos y en los estados con más información para asegurarse de que ningún texto del HUD quede cortado.
+- Preparar exportaciones, licencia y créditos solo si más adelante se decide distribuirlo fuera del editor de Godot; no forman parte del objetivo local original.
 
 ## Fuera del alcance actual
 
@@ -67,11 +66,10 @@ No se han implementado multijugador, narrativa extensa, generación procedural c
 
 ## Definición sugerida de terminado
 
-- La plataforma objetivo y la decisión sobre el final de campaña están documentadas.
-- Los flujos de juego de la pasada funcional se completan sin bloqueos ni pérdida inesperada del guardado.
+- El ciclo acordado se juega de principio a fin varias veces sin bloqueos ni pérdida inesperada del guardado.
 - Las cifras de economía y dificultad se ajustan tras varias partidas y la tasa de extracción/resultados son razonables para el ritmo deseado.
-- El HUD se lee en las resoluciones acordadas y se decide si arte y audio necesitan más contenido.
-- Si se busca distribuir una aplicación, existe una exportación reproducible para cada plataforma elegida y están resueltos licencia y créditos.
+- El HUD se lee en las resoluciones previstas.
+- El estilo visual y el audio se consideran suficientes para la versión local objetivo.
 
 ## Estructura y ejecución
 
@@ -79,3 +77,4 @@ No se han implementado multijugador, narrativa extensa, generación procedural c
 - Punto de entrada: `project.godot` → `scenes/main.tscn`.
 - Ejecución desde el editor: abre `project.godot` y usa **F5 / Ejecutar proyecto**.
 - Progreso local: `user://chatarra_save.json`, dentro del directorio de datos de usuario de Godot.
+- Para esta revisión se descargó Godot 4.3 portable en una carpeta temporal; no se instaló en el sistema ni se añadió al repositorio.

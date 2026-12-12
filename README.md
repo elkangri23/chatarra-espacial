@@ -190,4 +190,4 @@ Las acciones de teclado y mando se agrupan en `scripts/game_input_bindings.gd`. 
 
 Consulta [el estado del proyecto](docs/ESTADO_DEL_PROYECTO.md) para ver qué está implementado y qué falta para cerrar el alcance.
 
-El proyecto ya incluye un prototipo jugable con guardado local. El equilibrio entre duración de las salidas, capacidad de carga, valor del botín y presión de los peligros sigue siendo parte del desarrollo.
+El ciclo local y el guardado persistente ya están implementados. El trabajo pendiente se centra en validar expediciones repetidas y ajustar el equilibrio entre duración, capacidad, valor del botín y presión de los peligros.

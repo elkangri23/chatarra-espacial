@@ -4,7 +4,7 @@ extends CharacterBody2D
 signal boost_started
 signal boost_ready
 
-## Lightweight top-down movement for the first prototype milestone.
+## Movimiento cenital con aceleración, frenado e impulso de evasión.
 @export var max_speed := 270.0
 @export var acceleration := 720.0
 @export var drag := 540.0

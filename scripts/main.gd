@@ -1846,12 +1846,12 @@ func _format_time(seconds: float) -> String:
 
 
 func _load_progress() -> void:
-	var data := _read_progress_data(SAVE_PATH)
+	var data: Variant = _read_progress_data(SAVE_PATH)
 	var recovered_save := false
 	if not _is_progress_data_valid(data):
 		var recovery_paths: Array[String] = [SAVE_TEMP_PATH, SAVE_BACKUP_PATH]
 		for recovery_path in recovery_paths:
-			var recovery_data := _read_progress_data(recovery_path)
+			var recovery_data: Variant = _read_progress_data(recovery_path)
 			if not _is_progress_data_valid(recovery_data):
 				continue
 			if FileAccess.file_exists(SAVE_PATH) and not _remove_file_if_exists(SAVE_PATH):
@@ -1947,8 +1947,8 @@ func _load_progress() -> void:
 
 
 func _save_progress() -> bool:
-	var current_save_data := _read_progress_data(SAVE_PATH)
-	var backup_save_data := _read_progress_data(SAVE_BACKUP_PATH)
+	var current_save_data: Variant = _read_progress_data(SAVE_PATH)
+	var backup_save_data: Variant = _read_progress_data(SAVE_BACKUP_PATH)
 	var recovered_previous_save := false
 	if not _is_progress_data_valid(current_save_data) and _is_progress_data_valid(backup_save_data):
 		if FileAccess.file_exists(SAVE_PATH) and not _remove_file_if_exists(SAVE_PATH):
@@ -2000,10 +2000,7 @@ func _save_progress() -> bool:
 		"sound_volume_percent": sound_volume_percent,
 		"fullscreen_enabled": fullscreen_enabled
 	})
-	if not file.store_string(serialized):
-		file.close()
-		_remove_file_if_exists(SAVE_TEMP_PATH)
-		return false
+	file.store_string(serialized)
 	file.flush()
 	var write_succeeded := file.get_error() == OK
 	file.close()
@@ -2091,9 +2088,9 @@ func _is_progress_data_valid(data: Variant) -> bool:
 		var optional_number: Variant = data[field]
 		if not _is_integer_progress_number(optional_number):
 			return false
-	var has_mine_impact_total := data.has("total_mine_impacts_taken")
-	var has_drone_impact_total := data.has("total_drone_impacts_taken")
-	var has_unclassified_impact_total := data.has("total_unclassified_impacts_taken")
+	var has_mine_impact_total: bool = data.has("total_mine_impacts_taken")
+	var has_drone_impact_total: bool = data.has("total_drone_impacts_taken")
+	var has_unclassified_impact_total: bool = data.has("total_unclassified_impacts_taken")
 	if has_mine_impact_total or has_drone_impact_total or has_unclassified_impact_total:
 		if not has_mine_impact_total or not has_drone_impact_total or not data.has("total_impacts_taken"):
 			return false
