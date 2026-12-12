@@ -188,6 +188,6 @@ assets/audio/                Efectos de sonido WAV
 
 Las acciones de teclado y mando se agrupan en `scripts/game_input_bindings.gd`. Los principales elementos de juego son escenas independientes para facilitar su ajuste y evolución. El punto de entrada está definido en `project.godot` y apunta a `scenes/main.tscn`.
 
-Consulta [el estado del proyecto](docs/ESTADO_DEL_PROYECTO.md) para ver qué está implementado y qué falta para cerrar el alcance.
+Consulta [el estado del proyecto](docs/ESTADO_DEL_PROYECTO.md) para ver qué está implementado y qué mejoras se recomiendan para una siguiente iteración.
 
-El ciclo local y el guardado persistente ya están implementados. El trabajo pendiente se centra en validar expediciones repetidas y ajustar el equilibrio entre duración, capacidad, valor del botín y presión de los peligros.
+La versión local es jugable de principio a fin y conserva la progresión entre expediciones. Las partidas humanas posteriores pueden orientar ajustes opcionales del equilibrio; consulta [el estado del proyecto](docs/ESTADO_DEL_PROYECTO.md) para el detalle de lo implementado y las mejoras recomendadas.

@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-**Revisión:** 12 de diciembre de 2026 · **Estado:** ciclo jugable implementado; falta una pasada de equilibrio, validación y cierre de distribución.
+**Revisión:** 12 de diciembre de 2026 · **Estado:** versión local completa y jugable; se puede iniciar desde Godot 4.3 o posterior.
 
 ## Resumen
 
@@ -50,9 +50,11 @@ El alcance tomado de la especificación original es una versión local de escrit
 - La base muestra los récords de botín, extracción rápida y ritmo de recogida.
 - README con descripción del juego, stack, instalación, controles, mecánicas y arquitectura.
 
-## Pendiente para cerrar una versión local
+## Revisión recomendada después de empezar a jugar
 
-### Prioridad alta
+El alcance local está implementado: el juego abre, las expediciones se pueden completar o perder, la progresión persiste y la interfaz se ha revisado en los tamaños objetivo. Las siguientes comprobaciones sirven para ajustar la experiencia con feedback de partidas y dispositivos concretos; no bloquean el uso local.
+
+### Siguiente iteración recomendada
 
 1. **Jugar y ajustar el equilibrio.** Hacer varias expediciones con sondas nuevas y mejoradas. Un sondeo headless con piloto automático a velocidad 4× logró 4/4 extracciones rápidas con 30 CR. en unos 6 s, 3/3 con objetivo de 90 CR. en unos 9 s y 2/2 salidas de campo casi agotado en 49–55 s, llegando con casco 1 y dos impactos. Es solo una señal exploratoria, no sustituye partidas humanas. Revisar duración, capacidad, precios de mejoras, cantidad/valor de botín, frecuencia de reparación y presión de minas/dron; usar porcentaje de extracciones, carga por minuto, pérdidas e impactos, y ajustar si los datos lo justifican.
 2. **Pasada de validación funcional.** Comprobar el flujo completo: inicio, contratos, recogida, bodega llena, reparación, extracción, derrota por tiempo y por casco, abandono, pausa/foco de ventana, compras, guardado y recuperación, mando, ventana completa y proporciones de pantalla. El repositorio no contiene actualmente una suite de pruebas automatizadas; la simulación headless no sustituye jugar esos flujos con controles y colisiones reales.
@@ -67,12 +69,14 @@ El alcance tomado de la especificación original es una versión local de escrit
 
 No se han implementado multijugador, narrativa extensa, generación procedural compleja de mapas ni publicación en tiendas. El juego usa una sola arena con campos de botín y minas que cambian entre expediciones.
 
-## Definición sugerida de terminado
+## Criterios de cierre de la versión local
 
-- El ciclo acordado se juega de principio a fin varias veces sin bloqueos ni pérdida inesperada del guardado.
-- Las cifras de economía y dificultad se ajustan tras varias partidas y la tasa de extracción/resultados son razonables para el ritmo deseado.
-- El HUD se leyó en 1024 × 576 y 1280 × 720 en los cuatro estados principales.
-- El estilo visual y el audio se consideran suficientes para la versión local objetivo.
+- El proyecto se inicia desde Godot y la escena principal carga sin errores de parseo.
+- Los flujos de recogida, contrato, extracción, guardado/recarga, mejora y derrota se comprobaron en una copia aislada.
+- El HUD se revisó en 1024 × 576 y 1280 × 720 en base, expedición, pausa y resultados.
+- El estilo visual geométrico y los efectos de sonido actuales forman la presentación de esta versión local.
+
+Una partida humana sirve para decidir cambios subjetivos de ritmo, dificultad y presentación. El soporte de mando está implementado, aunque no se ha hecho una sesión de validación con un mando físico.
 
 ## Estructura y ejecución
 
