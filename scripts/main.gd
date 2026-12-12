@@ -2127,26 +2127,28 @@ func _is_progress_data_valid(data: Variant) -> bool:
 			return false
 		var seen_contracts: Array[int] = []
 		for saved_contract in saved_contract_deck:
-			if not saved_contract is int:
+			if not _is_integer_progress_number(saved_contract):
 				return false
-			if saved_contract < ContractType.AMBER_HAUL or saved_contract > ContractType.CORAL_HAUL:
+			var saved_contract_id := int(saved_contract)
+			if saved_contract_id < ContractType.AMBER_HAUL or saved_contract_id > ContractType.CORAL_HAUL:
 				return false
-			if seen_contracts.has(saved_contract):
+			if seen_contracts.has(saved_contract_id):
 				return false
-			seen_contracts.append(saved_contract)
+			seen_contracts.append(saved_contract_id)
 	if data.has("secured_contracts_this_cycle"):
 		var saved_secured_contracts: Variant = data["secured_contracts_this_cycle"]
 		if not saved_secured_contracts is Array:
 			return false
 		var seen_secured_contracts: Array[int] = []
 		for saved_contract in saved_secured_contracts:
-			if not saved_contract is int:
+			if not _is_integer_progress_number(saved_contract):
 				return false
-			if saved_contract < ContractType.AMBER_HAUL or saved_contract > ContractType.CORAL_HAUL:
+			var saved_contract_id := int(saved_contract)
+			if saved_contract_id < ContractType.AMBER_HAUL or saved_contract_id > ContractType.CORAL_HAUL:
 				return false
-			if seen_secured_contracts.has(saved_contract):
+			if seen_secured_contracts.has(saved_contract_id):
 				return false
-			seen_secured_contracts.append(saved_contract)
+			seen_secured_contracts.append(saved_contract_id)
 	var deck_for_cycle: Variant = data.get("contract_deck", [])
 	var secured_for_cycle: Variant = data.get("secured_contracts_this_cycle", [])
 	if deck_for_cycle is Array and secured_for_cycle is Array:
