@@ -1368,13 +1368,20 @@ func _play_sfx(stream: AudioStream, pitch_scale: float = 1.0, priority: int = TO
 
 
 func _refresh_hud() -> void:
+	var status_panel_left := -365.0
+	var status_label_left := -350.0
 	var status_panel_bottom := 151.0
 	var status_label_bottom := 142.0
 	var controls_panel_top := -150.0
 	var controls_label_top := -138.0
+	var status_font_size := 13
+	var controls_font_size := 14
 	if state == GameState.BASE:
-		status_panel_bottom = 370.0
-		status_label_bottom = 350.0
+		status_panel_left = -465.0
+		status_label_left = -450.0
+		status_panel_bottom = 410.0
+		status_label_bottom = 390.0
+		status_font_size = 14
 	elif state == GameState.EXPEDITION:
 		status_panel_bottom = 238.0
 		status_label_bottom = 228.0
@@ -1384,10 +1391,16 @@ func _refresh_hud() -> void:
 	elif state == GameState.RESULTS:
 		controls_panel_top = -245.0
 		controls_label_top = -233.0
+	status_panel.offset_left = status_panel_left
 	status_panel.offset_bottom = status_panel_bottom
+	status_label.offset_left = status_label_left
 	status_label.offset_bottom = status_label_bottom
 	controls_panel.offset_top = controls_panel_top
 	controls_label.offset_top = controls_label_top
+	if status_label.get_theme_font_size("font_size") != status_font_size:
+		status_label.add_theme_font_size_override("font_size", status_font_size)
+	if controls_label.get_theme_font_size("font_size") != controls_font_size:
+		controls_label.add_theme_font_size_override("font_size", controls_font_size)
 	title_label.text = "CHATARRA ESPACIAL"
 	subtitle_label.add_theme_color_override("font_color", Color("b0c2ca"))
 	status_label.add_theme_color_override("font_color", Color("77d8d0"))
@@ -1438,8 +1451,8 @@ func _refresh_hud() -> void:
 			var extraction_rate := 0
 			if total_expeditions > 0:
 				extraction_rate = roundi(float(successful_extractions) / float(total_expeditions) * 100.0)
-			status_label.text = "●  CRÉDITOS  %d\nMEJOR BOTÍN  %d\nSALIDAS %d · ÉXITO %d%%\nPERDIDAS %d · ABANDONOS %d · CARGA PERDIDA %d CR.\nBONUS %d · RACHA %d · RÉCORD %d\nCICLO %d/%d · ASEGURADOS %d/%d · OFERTA %d/%d · COMPLETADOS %d\nRÉCORD RÁPIDO %s · RITMO %s\n%s" % [credits, best_run_value, total_expeditions, extraction_rate, lost_expeditions, abandoned_expeditions, total_lost_cargo_value, contract_bonuses_collected, current_extraction_streak, best_extraction_streak, contract_cycle_position, CONTRACTS_PER_CYCLE, _secured_contract_count(), CONTRACTS_PER_CYCLE, selected_contract_offer_index + 1, offer_count, completed_contract_cycles, fastest_display, best_salvage_rate_display, _best_runs_text()]
-			status_label.text += "\nPIEZAS · TURQUESA %d · ÁMBAR %d · CORAL %d" % [collected_salvage_by_kind[ScrapPickup.Kind.TURQUOISE], collected_salvage_by_kind[ScrapPickup.Kind.AMBER], collected_salvage_by_kind[ScrapPickup.Kind.CORAL]]
+			status_label.text = "● CRÉDITOS %d · MEJOR %d\nSALIDAS %d · ÉXITO %d%%\nPERDIDAS %d · ABANDONOS %d\nCARGA PERDIDA %d CR.\nBONUS %d · RACHA %d (RÉCORD %d)\nCICLO %d/%d · ASEG. %d/%d\nOFERTA %d/%d · CICLOS %d\nRÁPIDO %s · RITMO %s\n%s" % [credits, best_run_value, total_expeditions, extraction_rate, lost_expeditions, abandoned_expeditions, total_lost_cargo_value, contract_bonuses_collected, current_extraction_streak, best_extraction_streak, contract_cycle_position, CONTRACTS_PER_CYCLE, _secured_contract_count(), CONTRACTS_PER_CYCLE, selected_contract_offer_index + 1, offer_count, completed_contract_cycles, fastest_display, best_salvage_rate_display, _best_runs_text()]
+			status_label.text += "\nCHATARRA T/A/C %d/%d/%d" % [collected_salvage_by_kind[ScrapPickup.Kind.TURQUOISE], collected_salvage_by_kind[ScrapPickup.Kind.AMBER], collected_salvage_by_kind[ScrapPickup.Kind.CORAL]]
 			if total_repair_kits_used > 0 or total_impacts_taken > 0 or total_successful_evasions > 0:
 				status_label.text += "\nKITS %d · IMPACTOS %d · ESQUIVAS %d" % [total_repair_kits_used, total_impacts_taken, total_successful_evasions]
 			if total_impacts_taken > 0:
@@ -1448,7 +1461,7 @@ func _refresh_hud() -> void:
 					impact_source_summary += " · SIN DESGLOSE %d" % total_unclassified_impacts_taken
 				status_label.text += "\n%s" % impact_source_summary
 			status_label.text += "\n%s" % _contract_cycle_checklist_text()
-			status_label.text += "\n✓ ASEGURADO · ▶ ACTIVO · ★ EXTRAER · × FALLIDO · — PENDIENTE"
+			status_label.text += "\n✓ ASEG. · ▶ ACT. · ★ LISTO · × FALLIDO · — PEND."
 			status_label.text += "\nMUESTRA 3 TIPOS +12 · CICLO +35 CR."
 			var shake_status := "SÍ" if camera_shake_enabled else "NO"
 			var sound_status := _sound_output_status()
