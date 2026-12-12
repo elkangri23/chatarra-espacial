@@ -1373,8 +1373,8 @@ func _refresh_hud() -> void:
 	var controls_panel_top := -150.0
 	var controls_label_top := -138.0
 	if state == GameState.BASE:
-		status_panel_bottom = 270.0
-		status_label_bottom = 260.0
+		status_panel_bottom = 370.0
+		status_label_bottom = 350.0
 	elif state == GameState.EXPEDITION:
 		status_panel_bottom = 238.0
 		status_label_bottom = 228.0
