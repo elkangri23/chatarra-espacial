@@ -41,6 +41,7 @@ El alcance tomado de la especificación original es una versión local de escrit
 - Créditos, mejoras, contratos, récords, estadísticas de campaña y preferencias guardados localmente.
 - Guardado JSON con archivo temporal, validación y recuperación desde copia de respaldo; el récord nuevo de ritmo de recogida admite campañas guardadas anteriores.
 - La validación del guardado acepta los números enteros que JSON devuelve como decimales y los normaliza al recuperar el ciclo de contratos.
+- Muestreo de 40 campos por contrato: los objetivos de carga y las cantidades objetivo caben en la bodega inicial en todas las muestras.
 - Carga del proyecto en Godot 4.3 sin errores de parseo y arranque de la escena principal en modo headless durante tres frames.
 - Flujos aislados en headless: recogida por movimiento y colisión real; contrato cumplido, extraído y restaurado desde JSON; compra de mejora y derrota por tiempo. Faltan pruebas manuales de mando, combate y estados de interfaz.
 - HUD en vuelo y pausa con bodega, valor en riesgo, tipos de botín restantes, kits, objetivos, amenazas, dirección/distancia a la baliza y ritmo de recogida.
