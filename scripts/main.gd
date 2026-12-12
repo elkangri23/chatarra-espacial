@@ -1762,8 +1762,17 @@ func _beacon_guidance() -> String:
 	var direction := _direction_glyph(nearest_beacon.global_position)
 	var approach_distance := _distance_to_beacon_range(nearest_beacon)
 	if cargo_value > 0:
+		var estimated_return_time := _estimated_beacon_return_time(nearest_beacon)
+		if remaining_time <= estimated_return_time + 8.0:
+			return "RIESGO %d CR. · REGRESO ~%d S · QUEDAN %s · %s" % [_projected_extraction_value(), estimated_return_time, _format_time(remaining_time), direction]
 		return "EN RIESGO %d CR. · %s · ALCANCE %d u. %s" % [_projected_extraction_value(), zone_label, approach_distance, direction]
 	return "%s · ALCANCE %d u. %s" % [zone_label, approach_distance, direction]
+
+
+func _estimated_beacon_return_time(beacon: ExtractionBeacon) -> int:
+	var conservative_speed := maxf(1.0, player.max_speed * 0.75)
+	var travel_seconds := _beacon_approach_distance(beacon) / conservative_speed
+	return ceili(travel_seconds + 2.0)
 
 
 func _drone_entry_countdown_seconds() -> int:
