@@ -12,10 +12,13 @@ const ENTRY_POINTS := [
 	Vector2(64.0, 360.0), Vector2(1216.0, 360.0),
 	Vector2(640.0, 64.0), Vector2(640.0, 656.0)
 ]
+const FIELD_MIN_POSITION := Vector2(64.0, 64.0)
+const FIELD_MAX_POSITION := Vector2(1216.0, 656.0)
 const APPROACH_SPEED := 74.0
 const WINDUP_DURATION := 0.72
 const DASH_DURATION := 0.48
 const DASH_SPEED := 390.0
+const DASH_HIT_RADIUS := 30.0
 const RECOVER_DURATION := 1.15
 const INTERCEPT_LEAD_TIME := 0.32
 
@@ -25,6 +28,7 @@ var _target: SalvageProbe
 var _mode := Mode.APPROACH
 var _mode_time := 0.0
 var _target_position := Vector2.ZERO
+var _previous_target_position := Vector2.ZERO
 var _attack_direction := Vector2.ZERO
 var _hit_this_dash := false
 var _phase := 0.0
@@ -39,6 +43,7 @@ func reset() -> void:
 	_mode = Mode.APPROACH
 	_mode_time = 0.0
 	_target_position = Vector2.ZERO
+	_previous_target_position = Vector2.ZERO
 	_attack_direction = Vector2.ZERO
 	_hit_this_dash = false
 	_attack_type = AttackType.DIRECT
@@ -50,6 +55,7 @@ func reset() -> void:
 
 func activate(target: SalvageProbe) -> void:
 	_target = target
+	_previous_target_position = target.global_position
 	active = true
 	_simulation_enabled = true
 	_mode = Mode.APPROACH
@@ -80,6 +86,8 @@ func _process(delta: float) -> void:
 	if not active or not _simulation_enabled or not is_instance_valid(_target):
 		return
 	_phase += delta
+	var target_start_position := _previous_target_position
+	var target_end_position := _target.global_position
 	match _mode:
 		Mode.APPROACH:
 			var to_target := _target.global_position - global_position
@@ -110,11 +118,23 @@ func _process(delta: float) -> void:
 				_mode_time = DASH_DURATION
 				_hit_this_dash = false
 		Mode.DASH:
-			position += _attack_direction * DASH_SPEED * delta
+			var previous_position := global_position
+			var dash_delta := minf(delta, _mode_time)
+			var dash_position := position + _attack_direction * DASH_SPEED * dash_delta
+			position = Vector2(
+				clampf(dash_position.x, FIELD_MIN_POSITION.x, FIELD_MAX_POSITION.x),
+				clampf(dash_position.y, FIELD_MIN_POSITION.y, FIELD_MAX_POSITION.y)
+			)
 			_mode_time -= delta
-			if not _hit_this_dash and _target.global_position.distance_to(global_position) <= 30.0:
+			var hit_progress := _dash_hit_progress(previous_position, global_position, target_start_position, target_end_position)
+			if not _hit_this_dash and hit_progress >= 0.0:
+				var drone_impact_position := previous_position + (global_position - previous_position) * hit_progress
+				var target_impact_position := target_start_position + (target_end_position - target_start_position) * hit_progress
+				var impact_direction := target_impact_position - drone_impact_position
+				if impact_direction.length_squared() == 0.0:
+					impact_direction = _attack_direction
 				_hit_this_dash = true
-				player_hit.emit(_target.global_position - global_position)
+				player_hit.emit(impact_direction)
 			if _mode_time <= 0.0:
 				_mode = Mode.RECOVER
 				_mode_time = RECOVER_DURATION
@@ -122,7 +142,19 @@ func _process(delta: float) -> void:
 			_mode_time -= delta
 			if _mode_time <= 0.0:
 				_mode = Mode.APPROACH
-		queue_redraw()
+	_previous_target_position = target_end_position
+	queue_redraw()
+
+
+func _dash_hit_progress(drone_start: Vector2, drone_end: Vector2, target_start: Vector2, target_end: Vector2) -> float:
+	var relative_start := drone_start - target_start
+	var relative_motion := (drone_end - drone_start) - (target_end - target_start)
+	var relative_motion_length_squared := relative_motion.length_squared()
+	var closest_progress := 0.0
+	if relative_motion_length_squared > 0.0:
+		closest_progress = clampf(-relative_start.dot(relative_motion) / relative_motion_length_squared, 0.0, 1.0)
+	var closest_relative_position := relative_start + relative_motion * closest_progress
+	return closest_progress if closest_relative_position.length_squared() <= DASH_HIT_RADIUS * DASH_HIT_RADIUS else -1.0
 
 
 func _draw() -> void:
@@ -134,14 +166,14 @@ func _draw() -> void:
 		var windup_progress := 1.0 - clampf(_mode_time / WINDUP_DURATION, 0.0, 1.0)
 		var marker_pulse := (sin(_phase * 14.0) + 1.0) * 0.5
 		draw_line(Vector2.ZERO, target_marker, Color(cue_color.r, cue_color.g, cue_color.b, 0.45 + windup_progress * 0.3), 2.0)
-		draw_circle(target_marker, 30.0, Color(cue_color.r, cue_color.g, cue_color.b, 0.08 + marker_pulse * 0.04))
-		draw_arc(target_marker, 30.0, 0.0, TAU, 48, Color(cue_color.r, cue_color.g, cue_color.b, 0.65 + marker_pulse * 0.3), 2.0)
-		var countdown_radius := lerpf(48.0, 35.0, windup_progress)
+		draw_circle(target_marker, DASH_HIT_RADIUS, Color(cue_color.r, cue_color.g, cue_color.b, 0.08 + marker_pulse * 0.04))
+		draw_arc(target_marker, DASH_HIT_RADIUS, 0.0, TAU, 48, Color(cue_color.r, cue_color.g, cue_color.b, 0.65 + marker_pulse * 0.3), 2.0)
+		var countdown_radius := lerpf(DASH_HIT_RADIUS + 18.0, DASH_HIT_RADIUS + 5.0, windup_progress)
 		draw_arc(target_marker, countdown_radius, 0.0, TAU, 48, Color(cue_color.r, cue_color.g, cue_color.b, 0.4 + windup_progress * 0.5), 1.5)
 		var tick_offset := PI * 0.25 if _attack_type == AttackType.INTERCEPT else 0.0
 		for tick_index in 4:
 			var tick_direction := Vector2.from_angle(tick_offset + float(tick_index) * PI * 0.5)
-			draw_line(target_marker + tick_direction * 24.0, target_marker + tick_direction * 34.0, cue_color, 2.0)
+			draw_line(target_marker + tick_direction * (DASH_HIT_RADIUS - 6.0), target_marker + tick_direction * (DASH_HIT_RADIUS + 4.0), cue_color, 2.0)
 		draw_arc(Vector2.ZERO, 27.0 + sin(_phase * 18.0) * 4.0, 0.0, TAU, 28, Color("f08268"), 2.5)
 	elif _mode == Mode.DASH:
 		draw_line(Vector2.ZERO, Vector2.DOWN * 48.0, Color(0.96, 0.52, 0.25, 0.8), 4.0)
